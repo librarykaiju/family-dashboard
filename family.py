@@ -116,7 +116,7 @@ AVATAR_DIR = HERE / "data" / "avatars"           # profile pictures, one small J
 AVATAR_MAX = 600 * 1024
 DB_FILE = HERE / "data" / "family.db"           # lists made in the app, parent sign-ins (SQLite)
 PRIVATE_FILE = HERE / "data" / "private.json"   # calendar address, Immich key: readable only by the server
-LOOK_DEFAULTS = {"wx_place": "", "wx_units": "", "bg_mode": "default", "bg_url": "", "bg_dim": 30, "bg_every": 10, "blur": True, "photo_panel": True, "photo_fill": False, "photo_videos": False, "wx_days": 3, "wx_mono": False, "wx_bare": False, "text_scale": 100,
+LOOK_DEFAULTS = {"wx_place": "", "wx_units": "", "bg_mode": "default", "bg_url": "", "bg_dim": 30, "bg_every": 10, "blur": True, "photo_panel": True, "photo_fill": False, "photo_videos": False, "wx_days": 3, "wx_mono": False, "wx_bare": False, "text_scale": 100, "panel_tint": "#101217", "panel_shade": 58,
                  "color_rules": [{"words": "Kid 1", "color": "#f06262"}, {"words": "Kid 2", "color": "#a57cf5"},
                                  {"words": "Mom", "color": "#3cc48a"}, {"words": "Dad", "color": "#5b9bff"}],
                  "greet_name": "", "quotes": "", "quotes_only": False, "notes_days": 3, "msg_sound": True, "rpg_on": True, "kiosk_lists": False, "goals_on": True, "habits_on": True, "fitness_on": True, "pencil_kiosk": True,
@@ -1846,6 +1846,13 @@ def save_settings(body):
         s["people"] = people
     if "text_scale" in body:
         s["text_scale"] = max(70, min(160, int(round(float(body["text_scale"]) / 5) * 5)))
+    if "panel_tint" in body:
+        tint = str(body["panel_tint"]).strip().lower()
+        if not re.match(r"^#[0-9a-f]{6}$", tint):
+            raise ValueError("panel tint should be a color like #101217")
+        s["panel_tint"] = tint
+    if "panel_shade" in body:
+        s["panel_shade"] = max(10, min(95, int(round(float(body["panel_shade"]) / 5) * 5)))
     if "twilio_token" in body:
         save_private(twilio_token=re.sub(r"[^A-Za-z0-9]", "", str(body["twilio_token"]))[:64])
     if "mail_user" in body or "mail_pass" in body or "mail_host" in body:

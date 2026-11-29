@@ -281,7 +281,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const getJSON = url => fetch(url + (url.includes("?") ? "&" : "?") + "_=" + Date.now(), {cache: "no-store"})
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const PAGE_BUILD = "__PAGE_BUILD__";
-let look = {bg_mode: "default", bg_url: "", bg_dim: 30, bg_every: 10, blur: true, photo_panel: true, photo_fill: false, photo_videos: false, wx_days: 3, wx_mono: false, wx_bare: false, text_scale: 100, color_rules: [], greet_name: "", quotes: "", quotes_only: false, msg_sound: true};
+let look = {bg_mode: "default", bg_url: "", bg_dim: 30, bg_every: 10, blur: true, photo_panel: true, photo_fill: false, photo_videos: false, wx_days: 3, wx_mono: false, wx_bare: false, text_scale: 100, panel_tint: "#101217", panel_shade: 58, color_rules: [], greet_name: "", quotes: "", quotes_only: false, msg_sound: true};
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -732,8 +732,15 @@ function setWall(url) {
   pre.src = url;
 }
 function albumWall() { const p = ids.filter(i => !vids.has(i)); if (p.length) setWall("/photo/" + p[Math.floor(Math.random() * p.length)]); }
+/* panel tint from Settings: a color and how solid it is (glass off adds a little, as before) */
+function applyTint() {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(look.panel_tint || "#101217") || [0, "10", "12", "17"];
+  const a = Math.min(95, Math.max(10, +look.panel_shade || 58) + (look.blur !== false ? 0 : 16)) / 100;
+  document.documentElement.style.setProperty("--panel", "rgba(" + [1, 2, 3].map(i => parseInt(m[i], 16)).join(",") + "," + a + ")");
+}
 function applyLook() {
   document.documentElement.classList.toggle("blur", look.blur !== false);
+  applyTint();
   document.documentElement.classList.toggle("wxbare", !!look.wx_bare);
   const rs = JSON.stringify(look.color_rules || []);
   if (rs !== rulesSig) { rulesSig = rs; buildRules(); renderWeek(); listSig = ""; loadLists(); }
