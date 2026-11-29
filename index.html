@@ -492,7 +492,7 @@ function fit(box, makeMore) {
   }
 }
 
-/* ---------- week: Monday to Sunday */
+/* ---------- week: Sunday to Saturday */
 const fmtTime = d => { const h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + (m ? ":" + pad(m) : "") + (h < 12 ? "a" : "p"); };
 let weekData = null;
 /* name rules from Settings: the first rule with a word found in the event's title sets its color */
@@ -512,7 +512,7 @@ function renderWeek() {
   if (!weekData) return;
   if (weekData.error && !weekData.events) { box.append(el("div", "err", "Calendar: " + weekData.error)); return; }
   const now = new Date(), todayKey = ymd(now), shift = weekData.shift || 0;
-  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + 7 * shift);
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay() + 7 * shift);
   if (shift) $("page1").append(el("div", "shifted", shift === 1 ? "Showing next week" : "Showing " + shift + " weeks ahead"));
   const evs = weekData.events.map(e => Object.assign({}, e, {s: new Date(e.start), e: new Date(e.end)}));
   for (let i = 0; i < 7; i++) {
@@ -917,7 +917,7 @@ async function remoteMonth(box, ym) {
   $("rTitle").textContent = new Date(y, mo - 1, 1).toLocaleDateString(undefined, {month: "long", year: "numeric"});
   const evs = m.events.map(e => Object.assign({}, e, {s: new Date(e.start), e: new Date(e.end)}));
   const g = el("div", "mgrid"), todayKey = ymd(new Date());
-  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach(d => g.append(el("div", "dh", d)));
+  ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].forEach(d => g.append(el("div", "dh", d)));
   const [sy, sm, sd] = m.start.split("-").map(Number);
   // five rows when the month fits, six when it needs them
   const rows = new Date(sy, sm - 1, sd + 35).getMonth() === mo - 1 ? 6 : 5;

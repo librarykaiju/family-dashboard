@@ -5,7 +5,7 @@ Serves index.html plus small JSON endpoints. Everything is fetched server-side a
 weak kiosk PC only renders a page and makes a handful of tiny requests.
 
   GET  /api/weather     current temperature + 3-day forecast (Open-Meteo, no key)
-  GET  /api/week        this week's events, Monday to Sunday, from ICS links (Google secret iCal address) plus penciled ones
+  GET  /api/week        this week's events, Sunday to Saturday, from ICS links (Google secret iCal address) plus penciled ones
   GET  /api/agenda      ?from=YYYY-MM-DD&days=N: the app's Calendar tab (Google plus penciled, as this phone may see them)
   POST /api/pencil      add, change or delete a penciled-in event
   GET  /api/lists       to-do lists pushed by the iPhone Shortcut
@@ -280,7 +280,7 @@ def to_local(v, all_day):
 
 def week_payload(offset=0, weeks=1):
     today = dt.datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    monday = today - dt.timedelta(days=today.weekday()) + dt.timedelta(weeks=offset)
+    monday = today - dt.timedelta(days=(today.weekday() + 1) % 7) + dt.timedelta(weeks=offset)
     out = events_between(monday, monday + dt.timedelta(days=7 * weeks))
     if "events" in out:
         out["monday"] = monday.date().isoformat()
@@ -352,13 +352,13 @@ def with_pencil(google, start, end, viewer):
 
 def week_start():
     today = dt.datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    return today - dt.timedelta(days=today.weekday())
+    return today - dt.timedelta(days=(today.weekday() + 1) % 7)
 
 
 def month_start(ym):
     y, m = (int(x) for x in ym.split("-"))
     first = dt.datetime(y, m, 1, tzinfo=LOCAL_TZ)
-    return first - dt.timedelta(days=first.weekday())
+    return first - dt.timedelta(days=(first.weekday() + 1) % 7)
 
 
 def agenda_payload(start_day, days, viewer):
@@ -438,10 +438,10 @@ def pencil_change(body, parent):
 
 
 def month_payload(ym):
-    """A month grid for the kitchen screen's Remote pages: Monday on or before the 1st, six weeks."""
+    """A month grid for the kitchen screen's Remote pages: Sunday on or before the 1st, six weeks."""
     y, m = (int(x) for x in ym.split("-"))
     first = dt.datetime(y, m, 1, tzinfo=LOCAL_TZ)
-    start = first - dt.timedelta(days=first.weekday())
+    start = first - dt.timedelta(days=(first.weekday() + 1) % 7)
     out = events_between(start, start + dt.timedelta(days=42))
     out.update(month=f"{y:04d}-{m:02d}", start=start.date().isoformat())
     return out
