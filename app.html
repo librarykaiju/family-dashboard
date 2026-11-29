@@ -50,8 +50,8 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .modes label:has(input:checked){border-color:var(--accent);background:rgba(240,184,74,.16)}
 .modes label.off{opacity:.4;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
-input[type=url],input[type=text],input[type=password],input[type=tel],input[type=date],textarea,select{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
-input[type=date]{color-scheme:dark;box-sizing:border-box}
+input[type=url],input[type=text],input[type=password],input[type=tel],input[type=date],input[type=time],textarea,select{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+input[type=date],input[type=time]{color-scheme:dark;box-sizing:border-box}
 select{flex:none}
 textarea{width:100%;min-height:120px;resize:vertical;font:inherit;line-height:1.4}
 input[type=range]{flex:1;accent-color:var(--accent)}
@@ -188,6 +188,19 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
 .trophy::before{content:"🏆"}
 .trophy span{flex:1;min-width:0}
 .trophy small{color:var(--faint)}
+.cday{margin-top:4px}
+.cday h3{font-size:14px;font-weight:700;color:var(--muted);margin:14px 0 4px;display:flex;justify-content:space-between;align-items:baseline;cursor:pointer}
+.cday h3 span{font-weight:500;color:var(--faint);font-size:12px}
+.cday.today h3{color:var(--accent)}
+.cev{display:flex;gap:10px;align-items:flex-start;padding:7px 0 7px 10px;border-left:4px solid var(--ec,var(--faint));margin:4px 0}
+.cev.pen{border-left-style:dashed;cursor:pointer}
+.cev.pen .ct b{font-style:italic}
+.cev .tm{width:68px;flex:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.cev .ct{flex:1;min-width:0}
+.cev .ct b{font-weight:600;display:block;overflow-wrap:anywhere}
+.cev .ct small{color:var(--faint);font-size:12px}
+.calnav{display:flex;gap:8px}
+.calnav .btn{flex:1}
 </style>
 </head>
 <body>
@@ -319,6 +332,33 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     <label class="sw"><span>Lists<small>Show the lists on the kitchen screen too (they're always in the app).</small></span><input type="checkbox" id="mLists"></label>
   </section>
   </div>
+</div>
+
+<!-- ======== calendar: Google plus penciled-in events ======== -->
+<div class="view" id="v-calendar" hidden>
+  <section>
+    <div class="row" style="margin-top:0"><a class="btn" href="#event/new" style="flex:1;text-align:center;text-decoration:none">Pencil something in</a></div>
+    <label class="sw" id="calKioskRow" hidden><span>Penciled events on the kitchen screen<small>Off hides all of them there; they stay here on the phones.</small></span><input type="checkbox" id="calKiosk"></label>
+    <p class="note" id="calNote">Penciled-in events stay here, not on the Google calendar. Dashed lines mark them.</p>
+  </section>
+  <section><div class="calnav"><button class="btn ghost" id="calPrev">‹ Earlier</button><button class="btn ghost" id="calToday">Today</button><button class="btn ghost" id="calNext">Later ›</button></div>
+    <div id="calList"></div></section>
+</div>
+
+<!-- ======== a penciled-in event ======== -->
+<div class="view" id="v-event" hidden>
+  <section>
+    <label class="f" style="margin-top:0">What</label><input type="text" id="eTitle" maxlength="100" placeholder="e.g. Dentist?, Maybe the zoo, Gift shopping" style="width:100%">
+    <label class="f">When</label><input type="date" id="eDay" style="width:100%">
+    <label class="sw"><span>All day</span><input type="checkbox" id="eAll"></label>
+    <div class="row" id="eTimes" style="margin-top:0;flex-wrap:nowrap"><input type="time" id="eStart"><span>to</span><input type="time" id="eEnd"></div>
+    <label class="f">Ends on (for more than one day)</label><input type="date" id="eEndDay" style="width:100%">
+    <label class="f">Who it's for (optional; uses their color)</label><div class="chips" id="eWho"></div>
+    <label class="f">Notes (optional)</label><input type="text" id="eNotes" maxlength="300" style="width:100%">
+    <label class="f">Who sees it</label><div class="chips" id="eVis"></div>
+    <p class="note" id="eVisNote"></p>
+    <div class="row"><button class="btn" id="eSave">Save</button><button class="btn danger" id="eDel" style="margin-left:auto" hidden>Delete</button></div>
+  </section>
 </div>
 
 <!-- ======== remote: what the kitchen screen shows ======== -->
@@ -542,6 +582,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
 
 <nav>
   <a href="#quests" id="t-quests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6M16 16l4 4M19 21l2-2"/></svg>Quests</a>
+  <a href="#calendar" id="t-calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="m11.5 17.5 4.5-4.5 1.5 1.5-4.5 4.5H11.5z"/></svg>Calendar</a>
   <a href="#lists" id="t-lists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg>Lists</a>
   <a href="#remote" id="t-remote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9 9.5 12 12l3-2.5" /></svg>Remote</a>
   <a href="#messages" id="t-messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>Messages</a>
@@ -607,8 +648,8 @@ $("meBtn").onclick = pickMe;
 $("sheet").onclick = e => { if (e.target === $("sheet") && me) $("sheet").hidden = true; };
 
 /* ---------- pages */
-const TABS = ["quests", "lists", "remote", "messages", "settings"], VIEWS = [...TABS, "list", "sheet", "manage", "goal", "habit"];
-const PARENT_TAB = {list: "lists", sheet: "quests", manage: "quests", goal: "quests", habit: "quests"};
+const TABS = ["quests", "calendar", "lists", "remote", "messages", "settings"], VIEWS = [...TABS, "list", "sheet", "manage", "goal", "habit", "event"];
+const PARENT_TAB = {list: "lists", sheet: "quests", manage: "quests", goal: "quests", habit: "quests", event: "calendar"};
 function parseHash() {
   const h = decodeURIComponent(location.hash.slice(1)) || "quests";
   if (h.startsWith("list/r")) return {view: "list", rem: true, id: h.slice(6)};
@@ -616,15 +657,17 @@ function parseHash() {
   if (h.startsWith("sheet/")) return {view: "sheet", id: h.slice(6)};
   if (h.startsWith("goal/new")) return {view: "goal", id: 0, person: h.slice(9)};
   if (h.startsWith("goal/")) return {view: "goal", id: +h.slice(5)};
+  if (h.startsWith("event/new")) return {view: "event", id: 0, day: h.slice(10)};
+  if (h.startsWith("event/")) return {view: "event", id: +h.slice(6)};
   if (h.startsWith("habit/new")) return {view: "habit", id: 0, person: h.slice(10)};
   if (h.startsWith("habit/")) return {view: "habit", id: +h.slice(6)};
-  return {view: VIEWS.includes(h) && !["list", "sheet", "goal", "habit"].includes(h) ? h : "quests"};
+  return {view: VIEWS.includes(h) && !["list", "sheet", "goal", "habit", "event"].includes(h) ? h : "quests"};
 }
 function showView() {
   VIEWS.forEach(v => $("v-" + v).hidden = v !== route.view);
   TABS.forEach(v => $("t-" + v).classList.toggle("on", v === route.view || v === PARENT_TAB[route.view]));
   $("back").hidden = !PARENT_TAB[route.view];
-  $("title").textContent = {quests: "Quests", lists: "Lists", remote: "Remote", messages: "Messages", settings: "Settings", list: "", sheet: "", manage: "Manage quests", goal: "Goal", habit: "Habit"}[route.view];
+  $("title").textContent = {quests: "Quests", lists: "Lists", remote: "Remote", messages: "Messages", settings: "Settings", list: "", sheet: "", manage: "Manage quests", goal: "Goal", habit: "Habit", calendar: "Calendar", event: "Penciled in"}[route.view];
   if (route.view === "remote") { renderRemote(); pollScr(); }
   editing = null;
   gFilled = hFilled = false;
@@ -633,6 +676,8 @@ function showView() {
   if (route.view === "lists" || route.view === "list") { renderLists(); loadLists(); }
   if (route.view === "list") { showDone = false; $("addText").value = ""; }
   if (route.view === "messages") loadNotes();
+  if (route.view === "calendar") { renderCal(); loadCal(); }
+  if (route.view === "event") renderEvent();
   if (route.view === "settings") { paintAuth(); if (auth.parent) loadSettings(true); }
   window.scrollTo(0, 0);
 }
@@ -1110,6 +1155,88 @@ $("gSave").onclick = async () => {
 twice($("gNo"), "Tap again to set it aside", async () => { if (await rpg({op: "goal_decline", id: route.id}, "Set aside")) history.back(); });
 twice($("gDel"), "Tap again to delete", async () => { if (await rpg({op: "goal_delete", id: route.id}, "Deleted")) history.back(); });
 
+/* ---------- calendar: Google's events plus penciled-in ones */
+let CAL = null, calStart = null;
+const calFrom = () => calStart || ymdL(new Date());
+async function loadCal() { try { CAL = await api("/api/agenda?from=" + calFrom() + "&days=28"); renderCal(); } catch (e) { if (!CAL) say(e.message, "err"); } }
+const VIS_TEXT = {all: "", app: "not on the kitchen screen", parents: "parents only"};
+function renderCal() {
+  $("calKioskRow").hidden = !auth.parent;
+  if (CAL) $("calKiosk").checked = CAL.pencil_kiosk !== false;
+  const box = $("calList");
+  if (!CAL || CAL.start !== calFrom()) { if (!CAL) box.replaceChildren(el("div", "empty", "Loading…")); return; }
+  box.replaceChildren();
+  const [y, m, d] = CAL.start.split("-").map(Number), todayKey = ymdL(new Date());
+  const evs = (CAL.events || []).map(e => Object.assign({}, e, {s: new Date(e.start), e: new Date(e.end)}));
+  if ((CAL.errors || []).length && !evs.some(e => !e.pencil)) box.append(el("p", "note", "Google calendar: " + CAL.errors[0]));
+  let shown = 0;
+  for (let i = 0; i < CAL.days; i++) {
+    const d0 = new Date(y, m - 1, d + i), d1 = new Date(y, m - 1, d + i + 1), key = ymdL(d0);
+    const todays = evs.filter(e => e.s < d1 && (e.e > d0 || (+e.e === +e.s && e.s >= d0)));
+    if (!todays.length && key !== todayKey) continue;
+    shown++;
+    const day = el("div", "cday" + (key === todayKey ? " today" : "")), h = el("h3", null, (key === todayKey ? "Today · " : "") + d0.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"}));
+    h.append(el("span", null, "+ add")); h.onclick = () => { location.hash = "#event/new/" + key; };
+    day.append(h);
+    if (!todays.length) day.append(el("div", "note", "Nothing planned"));
+    todays.forEach(e => {
+      const r = el("div", "cev" + (e.pencil ? " pen" : "")); r.style.setProperty("--ec", e.color || "var(--faint)");
+      const tm = e.allDay ? "All day" : e.s >= d0 ? fmtT(e.s) : "cont.";
+      const t = el("div", "ct"); t.append(el("b", null, e.title));
+      const bits = e.pencil ? ["Penciled in" + (e.by ? " by " + e.by : ""), e.who, VIS_TEXT[e.vis], e.notes] : [e.calendar];
+      t.append(el("small", null, bits.filter(Boolean).join(" · ")));
+      r.append(el("div", "tm", tm), t);
+      if (e.pencil) r.onclick = () => { location.hash = "#event/" + e.id; };
+      day.append(r);
+    });
+    box.append(day);
+  }
+  if (!shown) box.append(el("div", "empty", "Nothing on the calendar."));
+}
+const fmtT = d => d.toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}).replace(":00", "").replace(" ", "").toLowerCase();
+function shiftCal(days) { const [y, m, d] = calFrom().split("-").map(Number); calStart = ymdL(new Date(y, m - 1, d + days)); CAL = null; renderCal(); loadCal(); }
+$("calPrev").onclick = () => shiftCal(-28); $("calNext").onclick = () => shiftCal(28);
+$("calToday").onclick = () => { calStart = null; CAL = null; renderCal(); loadCal(); };
+$("calKiosk").onchange = e => save({pencil_kiosk: e.target.checked}).then(loadCal);
+function renderEvent() {
+  const ev = route.id ? (CAL && CAL.events || []).find(x => x.pencil && x.id === route.id) : null;
+  if (route.id && !ev) { location.hash = "#calendar"; return; }
+  $("title").textContent = ev ? "Edit" : "Pencil it in";
+  $("eTitle").value = ev ? ev.title : ""; $("eNotes").value = ev ? ev.notes : "";
+  $("eDay").value = ev ? ev.day : (route.day || ymdL(new Date()));
+  $("eEndDay").value = ev && ev.end_day !== ev.day ? ev.end_day : "";
+  $("eAll").checked = ev ? !ev.start_time : false;
+  $("eStart").value = ev ? ev.start_time : ""; $("eEnd").value = ev ? ev.end_time : "";
+  $("eTimes").hidden = $("eAll").checked;
+  const who = $("eWho"); who.replaceChildren();
+  people().forEach(p => { const b = el("button", ev && ev.who === p.name ? "on" : "", p.name); b.type = "button"; b.dataset.v = p.name;
+    b.onclick = () => { const was = b.classList.contains("on"); who.querySelectorAll("button").forEach(x => x.classList.remove("on")); if (!was) b.classList.add("on"); }; who.append(b); });
+  const opts = [["all", "Everyone"], ["app", "Phones only"]]; if (auth.parent) opts.push(["parents", "Parents only"]);
+  chips($("eVis"), opts, [ev ? ev.vis : "all"], false);
+  $("eVis").querySelectorAll("button").forEach(b => b.addEventListener("click", visNote));
+  visNote();
+  $("eDel").hidden = !ev;
+  if (!ev) $("eTitle").focus();
+}
+function visNote() {
+  const v = chipVals($("eVis"))[0] || "all";
+  $("eVisNote").textContent = {all: "Shows here and on the kitchen screen.", app: "Shows here on the phones, but not on the kitchen screen.",
+    parents: "Only phones unlocked with the parent PIN see it, and never the kitchen screen. Good for gifts and surprises."}[v];
+}
+$("eAll").onchange = e => { $("eTimes").hidden = e.target.checked; };
+$("eSave").onclick = async () => {
+  const all = $("eAll").checked;
+  const body = {op: "save", id: route.id || undefined, by: me, title: $("eTitle").value, day: $("eDay").value, end_day: $("eEndDay").value || $("eDay").value,
+    start_time: all ? "" : $("eStart").value, end_time: all ? "" : $("eEnd").value, who: chipVals($("eWho"))[0] || "", notes: $("eNotes").value, vis: chipVals($("eVis"))[0] || "all"};
+  if (!all && !body.start_time) { say("Pick a start time, or turn on All day", "err"); return; }
+  busy++;
+  try { await api("/api/pencil", body); say("Penciled in", "ok"); CAL = null; history.back(); } catch (e) { say(e.message, "err"); } finally { busy--; }
+};
+twice($("eDel"), "Tap again to delete", async () => {
+  busy++;
+  try { await api("/api/pencil", {op: "delete", id: route.id, by: me}); say("Deleted", "ok"); CAL = null; history.back(); } catch (e) { say(e.message, "err"); } finally { busy--; }
+});
+
 /* ---------- the Remote: put a detail page on the kitchen screen */
 let scr = {page: ""}, scrSkew = 0;
 try { $("scrSecs").value = store.get("scrSecs") || "120"; } catch (e) {}
@@ -1518,11 +1645,13 @@ setInterval(() => {
   else if (route.view === "messages") loadNotes();
   else if (["quests", "sheet", "manage", "goal", "habit"].includes(route.view) && !document.activeElement.matches("input,textarea,select")) loadRpg();
   else if (route.view === "remote") pollScr();
+  else if (route.view === "calendar") loadCal();
 }, 10000);
 document.addEventListener("visibilitychange", () => {   // back from another app: catch up without losing your place
   if (document.hidden || editing) return;
   loadSettings(false);
   if (route.view === "lists" || route.view === "list") loadLists(); else if (route.view === "messages") loadNotes();
+  else if (route.view === "calendar") loadCal();
   else if (["quests", "sheet", "manage", "goal", "habit"].includes(route.view)) loadRpg();
 });
 </script>

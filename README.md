@@ -13,7 +13,7 @@ of RAM.
 ## The family app (`/app`)
 
 The kiosk has no touch, so everything is done from phones at `http://<your-server>:8096/app` (add it
-to the home screen). Five tabs:
+to the home screen). Six tabs:
 
 - **Quests:** chores as a role-playing game for the whole family. Everyone has a character with a
   class, level, XP, gold and six D&D-style ability scores that grow with the kind of quests they do.
@@ -23,6 +23,9 @@ to the home screen). Five tabs:
   - **Habits:** small daily things tapped off on the phone, shown as a week of dots.
   - **Fitness:** log active minutes for STR XP, with a weekly goal and a bonus for reaching it.
   No penalties by design: nothing is ever taken away for a miss, and there are no streaks to break.
+- **Calendar:** the next four weeks of the Google calendar plus **penciled-in** events that live only on
+  the dashboard. Each penciled event is for everyone, phones only (never the kitchen screen) or parents
+  only; one switch hides them all from the kitchen screen.
 - **Lists:** shared lists made in the app, alongside lists pushed from an iPhone Shortcut.
 - **Remote:** put a detail page on the kitchen screen for a few minutes: the full weather, a day, a
   month of the calendar, or someone's character sheet. A TV remote's arrows and OK do the same on a

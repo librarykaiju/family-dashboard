@@ -5,7 +5,9 @@ Serves index.html plus small JSON endpoints. Everything is fetched server-side a
 weak kiosk PC only renders a page and makes a handful of tiny requests.
 
   GET  /api/weather     current temperature + 3-day forecast (Open-Meteo, no key)
-  GET  /api/week        this week's events, Monday to Sunday, from ICS links (Google secret iCal address)
+  GET  /api/week        this week's events, Monday to Sunday, from ICS links (Google secret iCal address) plus penciled ones
+  GET  /api/agenda      ?from=YYYY-MM-DD&days=N: the app's Calendar tab (Google plus penciled, as this phone may see them)
+  POST /api/pencil      add, change or delete a penciled-in event
   GET  /api/lists       to-do lists pushed by the iPhone Shortcut
   POST /api/lists       the Shortcut sends {"list": "Groceries", "items": "milk\\neggs"} here,
                         with header  Authorization: Bearer <LIST_TOKEN>
@@ -117,7 +119,7 @@ PRIVATE_FILE = HERE / "data" / "private.json"   # calendar address, Immich key: 
 LOOK_DEFAULTS = {"wx_place": "", "wx_units": "", "bg_mode": "default", "bg_url": "", "bg_dim": 30, "bg_every": 10, "blur": True, "photo_panel": True, "photo_fill": False, "photo_videos": False, "wx_days": 3, "wx_mono": False, "wx_bare": False, "text_scale": 100,
                  "color_rules": [{"words": "Kid 1", "color": "#f06262"}, {"words": "Kid 2", "color": "#a57cf5"},
                                  {"words": "Mom", "color": "#3cc48a"}, {"words": "Dad", "color": "#5b9bff"}],
-                 "greet_name": "", "quotes": "", "quotes_only": False, "notes_days": 3, "msg_sound": True, "rpg_on": True, "kiosk_lists": False, "goals_on": True, "habits_on": True, "fitness_on": True,
+                 "greet_name": "", "quotes": "", "quotes_only": False, "notes_days": 3, "msg_sound": True, "rpg_on": True, "kiosk_lists": False, "goals_on": True, "habits_on": True, "fitness_on": True, "pencil_kiosk": True,
                  "people": [{"name": "Kid 1", "color": "#f06262"}, {"name": "Kid 2", "color": "#a57cf5"},
                             {"name": "Mom", "color": "#3cc48a"}, {"name": "Dad", "color": "#5b9bff"}]}
 MAX_LISTS = 6
@@ -283,6 +285,156 @@ def week_payload():
     if "events" in out:
         out["monday"] = monday.date().isoformat()
     return out
+
+
+# ---------------------------------------------------------------- penciled-in events
+# Events made in the family app, kept here instead of on the Google calendar. Each one is shown to
+# everyone ("all"), kept off the kitchen screen ("app"), or seen only by unlocked parents ("parents":
+# gifts and surprises). A switch in the app hides all of them from the kitchen screen at once.
+PENCIL_VIS = ("all", "app", "parents")
+PENCIL_COLOR = "#c9b37e"
+
+
+def pencil_between(start, end, viewer):
+    """Penciled events overlapping [start, end) as calendar events. viewer: 'kiosk', 'family' or 'parent'."""
+    if viewer == "kiosk" and not load_settings().get("pencil_kiosk", True):
+        return []
+    colors = {p["name"].lower(): p["color"] for p in load_settings().get("people", [])}
+    first, last = start.date().isoformat(), (end - dt.timedelta(seconds=1)).date().isoformat()
+    with _db_lock:
+        con = db()
+        try:
+            rows = [dict(r) for r in con.execute("SELECT * FROM pencil WHERE day<=? AND end_day>=? ORDER BY day, start_time", (last, first))]
+        finally:
+            con.close()
+    out = []
+    for r in rows:
+        if r["vis"] == "parents" and viewer != "parent":
+            continue
+        if r["vis"] == "app" and viewer == "kiosk":
+            continue
+        d0, d1 = dt.date.fromisoformat(r["day"]), dt.date.fromisoformat(r["end_day"])
+        if r["start_time"]:
+            h, m = map(int, r["start_time"].split(":"))
+            s = dt.datetime(d0.year, d0.month, d0.day, h, m, tzinfo=LOCAL_TZ)
+            if r["end_time"]:
+                h, m = map(int, r["end_time"].split(":"))
+                e = dt.datetime(d1.year, d1.month, d1.day, h, m, tzinfo=LOCAL_TZ)
+                if e < s:
+                    e = s
+            else:
+                e = s
+            all_day = False
+        else:
+            s = dt.datetime(d0.year, d0.month, d0.day, tzinfo=LOCAL_TZ)
+            e = dt.datetime(d1.year, d1.month, d1.day, tzinfo=LOCAL_TZ) + dt.timedelta(days=1)
+            all_day = True
+        out.append({"title": r["title"], "start": s.isoformat(), "end": e.isoformat(), "allDay": all_day,
+                    "calendar": "Penciled in", "color": colors.get(r["who"].lower(), PENCIL_COLOR), "pencil": True,
+                    "id": r["id"], "vis": r["vis"], "who": r["who"], "notes": r["notes"], "by": r["created_by"],
+                    "day": r["day"], "end_day": r["end_day"], "start_time": r["start_time"], "end_time": r["end_time"]})
+    return out
+
+
+def with_pencil(google, start, end, viewer):
+    """Google's events (from the cache) plus the penciled ones, merged fresh on every request."""
+    out = dict(google)
+    mine = pencil_between(start, end, viewer)
+    if not mine:
+        return out
+    evs = list(out.get("events") or []) + mine
+    evs.sort(key=lambda x: (not x["allDay"], x["start"], x["title"]))
+    out["events"] = evs
+    if "error" in out:             # no Google calendar yet: still show the penciled ones
+        out["errors"] = [out.pop("error")]
+    return out
+
+
+def week_start():
+    today = dt.datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today - dt.timedelta(days=today.weekday())
+
+
+def month_start(ym):
+    y, m = (int(x) for x in ym.split("-"))
+    first = dt.datetime(y, m, 1, tzinfo=LOCAL_TZ)
+    return first - dt.timedelta(days=first.weekday())
+
+
+def agenda_payload(start_day, days, viewer):
+    start = dt.datetime.combine(start_day, dt.time(), tzinfo=LOCAL_TZ)
+    end = start + dt.timedelta(days=days)
+    try:
+        google = cached(f"agenda:{start_day}:{days}", 300, lambda: events_between(start, end))
+    except Exception as e:
+        google = {"events": [], "errors": [str(e)]}
+    out = with_pencil(google, start, end, viewer)
+    out.update(start=start_day.isoformat(), days=days, pencil_kiosk=load_settings().get("pencil_kiosk", True))
+    return out
+
+
+def pencil_change(body, parent):
+    op = str(body.get("op") or "save")
+    by = who_name(body.get("by"))
+    now = int(time.time())
+    with _db_lock:
+        con = db()
+        try:
+            row = con.execute("SELECT * FROM pencil WHERE id=?", (int(body.get("id") or 0),)).fetchone() if body.get("id") else None
+            if body.get("id") and not row:
+                raise ValueError("that event is gone; pull down to refresh")
+            if row and not parent and (row["vis"] == "parents" or row["created_by"].lower() != by.lower()):
+                raise PermissionError("only whoever added it or a parent can change that")
+            if op == "delete":
+                if not row:
+                    raise ValueError("nothing to delete")
+                con.execute("DELETE FROM pencil WHERE id=?", (row["id"],))
+                msg = f"deleted {row['title']!r}"
+            elif op == "save":
+                title = re.sub(r"\s+", " ", str(body.get("title") or "")).strip()[:100]
+                if not title:
+                    raise ValueError("give it a name")
+                day, end_day = str(body.get("day") or ""), str(body.get("end_day") or body.get("day") or "")
+                for d in (day, end_day):
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+                        raise ValueError("pick a date")
+                    dt.date.fromisoformat(d)
+                if end_day < day:
+                    raise ValueError("the end date is before the start")
+                if (dt.date.fromisoformat(end_day) - dt.date.fromisoformat(day)).days > 60:
+                    raise ValueError("keep it under two months")
+                st, et = str(body.get("start_time") or ""), str(body.get("end_time") or "")
+                for t in (st, et):
+                    if t and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+                        raise ValueError("bad time")
+                if not st:
+                    et = ""
+                if st and et and end_day == day and et < st:
+                    raise ValueError("the end time is before the start")
+                vis = body.get("vis") if body.get("vis") in PENCIL_VIS else "all"
+                if vis == "parents" and not parent:
+                    raise PermissionError("parents-only events need the parent PIN")
+                names = {n.lower(): n for n in people_names()}
+                who = names.get(who_name(body.get("who")).lower(), "")
+                notes = str(body.get("notes") or "").strip()[:300]
+                vals = (title, day, end_day, st, et, notes, who, vis)
+                if row:
+                    con.execute("UPDATE pencil SET title=?,day=?,end_day=?,start_time=?,end_time=?,notes=?,who=?,vis=?,updated=? WHERE id=?",
+                                vals + (now, row["id"]))
+                else:
+                    if con.execute("SELECT COUNT(*) FROM pencil WHERE end_day>=?", (dt.date.today().isoformat(),)).fetchone()[0] >= 500:
+                        raise ValueError("that's a lot of penciled events; delete some first")
+                    con.execute("INSERT INTO pencil(title,day,end_day,start_time,end_time,notes,who,vis,created_by,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                                vals + (by, now, now))
+                msg = f"penciled in {title!r} on {day}"
+            else:
+                raise ValueError(f"unknown change {op!r}")
+            # old ones tidy themselves away after 90 days
+            con.execute("DELETE FROM pencil WHERE end_day < ?", ((dt.date.today() - dt.timedelta(days=90)).isoformat(),))
+        finally:
+            con.close()
+    log(f"calendar: {msg}")
+    return {"ok": True}
 
 
 def month_payload(ym):
@@ -597,6 +749,10 @@ CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, list_id INTEGER NOT NUL
   text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
   added_by TEXT NOT NULL DEFAULT '', done_at INTEGER, done_by TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS items_list ON items(list_id, done, pos);
+CREATE TABLE IF NOT EXISTS pencil(id INTEGER PRIMARY KEY, title TEXT NOT NULL, day TEXT NOT NULL, end_day TEXT NOT NULL,
+  start_time TEXT NOT NULL DEFAULT '', end_time TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '',
+  vis TEXT NOT NULL DEFAULT 'all', created_by TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS pencil_day ON pencil(day, end_day);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, created INTEGER NOT NULL, seen INTEGER NOT NULL);
 """
 
@@ -1711,7 +1867,7 @@ def save_settings(body):
     if "quotes" in body:
         lines = [ln.strip()[:200] for ln in str(body["quotes"]).splitlines() if ln.strip()]
         s["quotes"] = "\n".join(lines[:365])
-    for k in ("blur", "photo_panel", "photo_fill", "photo_videos", "quotes_only", "rpg_on", "kiosk_lists", "goals_on", "habits_on", "fitness_on"):
+    for k in ("blur", "photo_panel", "photo_fill", "photo_videos", "quotes_only", "rpg_on", "kiosk_lists", "goals_on", "habits_on", "fitness_on", "pencil_kiosk"):
         if k in body:
             s[k] = bool(body[k])
     if "photo_videos" in body:
@@ -2334,6 +2490,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.send_json({"error": str(e) if not isinstance(e, (KeyError, TypeError)) else "that change was missing something"}, 400)
             return
+        if path == "/api/pencil":   # penciled-in events: anyone adds; changing someone else's needs the PIN
+            try:
+                self.send_json(pencil_change(self.read_json(), self.parent()))
+            except PermissionError as e:
+                self.send_json({"error": str(e), "locked": True}, 403)
+            except Exception as e:
+                self.send_json({"error": str(e) if not isinstance(e, (KeyError, TypeError)) else "that change was missing something"}, 400)
+            return
         if path == "/api/screen":   # the Remote: anyone at home can change what the kitchen screen shows
             try:
                 self.send_json(screen_set(self.read_json()))
@@ -2466,7 +2630,8 @@ class Handler(BaseHTTPRequestHandler):
                 ym = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("m", [""])[0]
                 if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", ym):
                     ym = dt.datetime.now(LOCAL_TZ).strftime("%Y-%m")
-                self.send_json(cached("month:" + ym, 300, lambda: month_payload(ym)))
+                start = month_start(ym)
+                self.send_json(with_pencil(cached("month:" + ym, 300, lambda: month_payload(ym)), start, start + dt.timedelta(days=42), "kiosk"))
             elif path.startswith("/avatar/"):
                 f = avatar_path(urllib.parse.unquote(path[8:]))
                 if not f.exists():
@@ -2499,7 +2664,17 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/weather":
                 self.send_json(cached("weather", 900, weather_payload))
             elif path == "/api/week":
-                self.send_json(cached("week", 300, week_payload))
+                start = week_start()
+                self.send_json(with_pencil(cached("week", 300, week_payload), start, start + dt.timedelta(days=7), "kiosk"))
+            elif path == "/api/agenda":   # the app's Calendar tab: Google plus penciled, as this phone may see them
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    start_day = dt.date.fromisoformat(q.get("from", [""])[0])
+                except ValueError:
+                    start_day = dt.datetime.now(LOCAL_TZ).date()
+                n = q.get("days", [""])[0]
+                days = max(1, min(62, int(n))) if n.isdigit() else 28
+                self.send_json(agenda_payload(start_day, days, "parent" if self.parent() else "family"))
             elif path == "/api/lists":
                 self.send_json(lists_payload(with_app=True))
             elif path == "/api/notes":
