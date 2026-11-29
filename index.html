@@ -75,6 +75,14 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 #page1.nophoto #week .day:nth-child(n+5){grid-column:span 4}
 #week .err{grid-column:1/-1}
 #page1 #photo{grid-column:span 3;aspect-ratio:auto;height:auto;width:100%}
+/* new messages take the photo frame's spot for an hour, or until tapped (or OK on the TV remote) */
+#page1 #msgs{grid-column:span 3;display:flex;flex-direction:column;min-height:0;cursor:pointer;padding:1.2rem 1.5rem}
+#page1 #msgs[hidden]{display:none}
+#msgs h3{font-size:calc(1.8rem*var(--ts));color:var(--accent)}
+#msgs .items{flex:1;min-height:0;column-width:auto}
+#msgs .items li{font-size:calc(1.5rem*var(--ts))}
+#msgs .who{font-size:calc(1.1rem*var(--ts))}
+#msgs .rd{font-size:calc(1rem*var(--ts));color:var(--muted);margin-top:.5rem;text-align:center}
 #page1 .shifted{position:absolute;right:.4rem;top:-1.7rem;font-size:1.05rem;color:var(--accent);background:rgba(0,0,0,.4);padding:.15rem .7rem;border-radius:1rem}
 #page2{display:flex}
 #page2 #lists{height:100%}
@@ -257,6 +265,7 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
   <div id="page1" class="page nophoto">
     <section id="week"></section>
     <div id="photo" class="panel" hidden><img alt=""><img alt=""><video muted loop playsinline preload="none"></video></div>
+    <div id="msgs" class="panel list notes" hidden></div>
   </div>
   <div id="page2" class="page" hidden><div id="lists"></div></div>
 </section>
@@ -612,8 +621,41 @@ function levelUps(party) {
     });
   } catch (e) {}
 }
+/* new messages on screen 1, in the photo frame's spot: those under an hour old that haven't been marked read.
+   Read is kept on this screen (localStorage), so it survives the nightly reload. */
+let msgRead = +localStorage.getItem("msgRead") || 0, msgShown = false, msgSig = "", msgLast = null;
+function paintMsgs(d) {
+  msgLast = d;
+  const fresh = (d.notes || []).filter(n => n.at > msgRead && d.now - n.at < 3600), show = fresh.length > 0;
+  const sig = show + JSON.stringify(fresh.map(n => n.id)) + "|" + Math.floor(d.now / 60);
+  if (sig === msgSig) return; msgSig = sig;
+  const box = $("msgs"); box.innerHTML = "";
+  let ul = null;
+  if (show) {
+    box.append(el("h3", null, fresh.length === 1 ? "New message" : fresh.length + " new messages"));
+    ul = el("ul", "items");
+    fresh.forEach(n => {
+      const li = el("li", null, n.text), c = ruleColor(n.from);
+      if (c) li.style.setProperty("--nc", c);
+      li.append(el("span", "who", (n.from ? n.from + " · " : "") + ago(d.now - n.at)));
+      ul.append(li);
+    });
+    box.append(ul, el("div", "rd", "Tap, or OK on the remote, to mark read"));
+  }
+  if (show !== msgShown) { msgShown = show; box.hidden = !show; slotLayout(); }
+  if (ul) fit(ul, () => el("li", "more"));
+}
+function markRead() {
+  if (!msgLast) return;
+  msgRead = Math.max(msgRead, ...(msgLast.notes || []).map(n => n.at));
+  try { localStorage.setItem("msgRead", msgRead); } catch (e) {}
+  msgSig = ""; paintMsgs(msgLast);
+}
+$("msgs").addEventListener("click", markRead);
 function loadLists() {
   getJSON("/api/lists").then(d => {
+    if (!listSig) msgSig = "";
+    paintMsgs(d);
     newMessageChime(d.notes || []);
     levelUps(d.party);
     const sig = JSON.stringify(d.lists) + JSON.stringify((d.notes || []).map(n => n.id)) + JSON.stringify(d.party || {}) + !!look.kiosk_lists + "|" + Math.floor(d.now / 60);
@@ -725,9 +767,20 @@ function loadLook() {
 }
 
 /* ---------- photo panel from an Immich album (hidden if not set up or turned off) */
+let photoWant = false;
 function showPanel() {
-  const show = ids.length > 0 && look.photo_panel !== false;
-  if ($("photo").hidden === show) { $("photo").hidden = !show; $("page1").classList.toggle("nophoto", !show); renderWeek(); if (show) nextPhoto(); }
+  const want = ids.length > 0 && look.photo_panel !== false;
+  if (want !== photoWant) { photoWant = want; slotLayout(); }
+}
+/* the 8th cell on screen 1: new messages first, else the photo frame, else the last three days widen */
+function slotLayout() {
+  const ph = $("photo"), was = ph.hidden;
+  ph.hidden = !photoWant || msgShown;
+  $("page1").classList.toggle("nophoto", !photoWant && !msgShown);
+  renderWeek();
+  if (ph.hidden && !was) stopClip();
+  if (!ph.hidden && was) nextPhoto();
+  if (document.querySelector(".tvf")) tvPaint(true);
 }
 function nextPhoto() {
   if (!ids.length || $("photo").hidden) return;
@@ -946,15 +999,15 @@ async function remoteDay(box, day) {
 pollScreen(); setInterval(pollScreen, 3000);
 /* ---------- TV remote (Fully Kiosk on the Google TV passes the arrow and OK buttons to the page).
    Left/right with no highlight switch between screen 1 (calendar) and screen 2 (party, messages, lists).
-   Otherwise the arrows move a highlight: weather, then the days (screen 1) or each party member (screen 2);
+   Otherwise the arrows move a highlight: weather, then the days and any new messages (screen 1) or each party member (screen 2);
    down past the last row of days goes to screen 2, up past the first party member comes back to screen 1,
    and Back from screen 2 returns to the calendar. OK opens that page on this
    screen (through /api/screen, so phones see it too); in the month or day page left/right step through
-   time; Back or OK again closes it. The highlight hides after 20 seconds without a key press. */
+   time; Back or OK again closes it. OK on new messages marks them read. The highlight hides after 20 seconds without a key press. */
 let tvRow = 0, tvCol = 0, tvT = null, tvAfter = false;
 function tvRows() {
   const rows = [];
-  if (view === 1) { const days = [...document.querySelectorAll("#week .day")]; rows.push([$("wx")], days.slice(0, 4), days.slice(4)); }
+  if (view === 1) { const days = [...document.querySelectorAll("#week .day")]; rows.push([$("wx")], days.slice(0, 4), days.slice(4).concat(msgShown ? [$("msgs")] : [])); }
   else document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));    // screen 2: up from the top goes back to screen 1
   return rows.filter(r => r.length && r[0]);
 }
@@ -1014,6 +1067,7 @@ document.addEventListener("keydown", e => {
   if (shown.id === "wx") tvSend("weather");
   else if (shown.classList.contains("day")) tvSend("day", shown.dataset.date);
   else if (shown.classList.contains("mem")) tvSend("sheet", shown.dataset.name);
+  else if (shown.id === "msgs") { markRead(); tvPaint(true); }
 });
 
 </script>
