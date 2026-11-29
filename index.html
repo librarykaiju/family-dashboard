@@ -947,14 +947,15 @@ pollScreen(); setInterval(pollScreen, 3000);
 /* ---------- TV remote (Fully Kiosk on the Google TV passes the arrow and OK buttons to the page).
    Left/right with no highlight switch between screen 1 (calendar) and screen 2 (party, messages, lists).
    Otherwise the arrows move a highlight: weather, then the days (screen 1) or each party member (screen 2);
-   down past the last row of days goes to screen 2, and Back from screen 2 returns to the calendar. OK opens that page on this
+   down past the last row of days goes to screen 2, up past the first party member comes back to screen 1,
+   and Back from screen 2 returns to the calendar. OK opens that page on this
    screen (through /api/screen, so phones see it too); in the month or day page left/right step through
    time; Back or OK again closes it. The highlight hides after 20 seconds without a key press. */
 let tvRow = 0, tvCol = 0, tvT = null, tvAfter = false;
 function tvRows() {
-  const rows = [[$("wx")]];
-  if (view === 1) { const days = [...document.querySelectorAll("#week .day")]; rows.push(days.slice(0, 4), days.slice(4)); }
-  else document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));
+  const rows = [];
+  if (view === 1) { const days = [...document.querySelectorAll("#week .day")]; rows.push([$("wx")], days.slice(0, 4), days.slice(4)); }
+  else document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));    // screen 2: up from the top goes back to screen 1
   return rows.filter(r => r.length && r[0]);
 }
 function tvView(v) {      // switch screens; screen 2 goes back to the calendar after 5 minutes
@@ -999,7 +1000,9 @@ document.addEventListener("keydown", e => {
   const shown = document.querySelector(".tvf");
   if (back) { if (view === 2) tvView(1); tvPaint(false); return; }
   if (dir && dir[1] && !shown) { tvView(view === 1 ? 2 : 1); return; }      // left/right with no highlight: the other screen
-  if (dir && shown && dir[0] > 0 && tvRow === tvRows().length - 1 && view === 1) { tvAfter = true; tvView(2); tvRow = 1; tvCol = 0; tvPaint(true); return; }   // down past the calendar: screen 2
+  if (dir && shown && dir[0] > 0 && tvRow === tvRows().length - 1 && view === 1) { tvAfter = true; tvView(2); tvRow = 0; tvCol = 0; tvPaint(true); return; }
+  if (dir && shown && dir[0] < 0 && tvRow === 0 && view === 2) { tvView(1); tvRow = 2; tvCol = 0; tvPaint(true); return; }   // up past the party: back to the calendar's bottom row
+  if (dir && !shown && dir[0] < 0 && view === 2) { tvView(1); return; }   // down past the calendar: screen 2
   if (dir) {
     if (shown) {
       if (dir[0]) { const was = tvRows()[tvRow].length; tvRow += dir[0]; if (tvRows()[tvRow] && tvRows()[tvRow].length !== was) tvCol = tvRows()[tvRow].length > 1 ? Math.round(tvCol * (tvRows()[tvRow].length - 1) / Math.max(1, was - 1)) : 0; }
