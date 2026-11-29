@@ -1568,7 +1568,7 @@ def avatar_save(person, data):
 # a month of the calendar or one day. The kiosk asks every 3 seconds (a few bytes) and goes back to the
 # dashboard on its own when the time runs out or someone taps Back.
 SCREEN_PAGES = ("sheet", "weather", "month", "day")
-_screen = {"page": "", "arg": "", "until": 0, "seq": 0, "by": "", "week": 0, "week_until": 0}
+_screen = {"page": "", "arg": "", "until": 0, "seq": 0, "by": "", "week": 0, "week_until": 0, "view": 1, "view_until": 0}
 WEEK_SHIFT = (-4, 12)      # how far the kitchen screen's two weeks can slide, in weeks
 
 
@@ -1577,14 +1577,22 @@ def screen_state():
         _screen.update(page="", arg="", until=0, seq=_screen["seq"] + 1, by="")
     if _screen["week"] and _screen["week_until"] < time.time():
         _screen.update(week=0, week_until=0)
+    if _screen["view"] != 1 and _screen["view_until"] < time.time():
+        _screen.update(view=1, view_until=0)
     return dict(_screen, now=int(time.time()))
 
 
 def screen_set(body):
-    if "week" in body and "page" not in body:     # slide the calendar: 0 is this week, 1 starts at next week
-        week = max(WEEK_SHIFT[0], min(WEEK_SHIFT[1], int(body.get("week") or 0)))
+    if ("week" in body or "view" in body) and "page" not in body:
         secs = max(15, min(1800, int(body.get("secs") or 120)))
-        _screen.update(week=week, week_until=int(time.time()) + secs if week else 0)
+        if "week" in body:      # the calendar's week: 0 is this week, 1 next week
+            week = max(WEEK_SHIFT[0], min(WEEK_SHIFT[1], int(body.get("week") or 0)))
+            _screen.update(week=week, week_until=int(time.time()) + secs if week else 0)
+            if week:
+                _screen.update(view=1, view_until=0)     # the calendar is on screen 1
+        if "view" in body:      # which screen: 1 calendar, 2 party, messages and lists
+            view = 2 if int(body.get("view") or 1) == 2 else 1
+            _screen.update(view=view, view_until=int(time.time()) + secs if view == 2 else 0)
         return screen_state()
     page = str(body.get("page") or "")
     if page and page not in SCREEN_PAGES:

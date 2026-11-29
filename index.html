@@ -21,7 +21,7 @@ html{font-size:1.48vh}
 html{background:var(--bg)}
 html,body{height:100%;overflow:hidden;color:var(--ink);
   font-family:"Inter","Noto Sans","DejaVu Sans","Segoe UI",sans-serif;cursor:none;-webkit-font-smoothing:antialiased}
-body{display:grid;grid-template-rows:auto minmax(0,1fr) minmax(0,36%);gap:1rem;padding:1.2rem 1.4rem}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);gap:1rem;padding:1.2rem 1.4rem}
 .panel{border-radius:1rem;min-height:0;overflow:hidden}
 .panel,.day,.wxcard{background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
 html.blur .panel,html.blur .day,html.blur .wxcard{-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%)}
@@ -65,9 +65,31 @@ html.wxbare #wx svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.5))}
 html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{color:#dfe2e7}
 
 /* week */
-#week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:.6rem;min-height:0;position:relative}
-#week .shifted{position:absolute;right:.4rem;top:-1.9rem;font-size:1.05rem;color:var(--accent);background:rgba(0,0,0,.35);padding:.15rem .7rem;border-radius:1rem}
-.day h2 i{font-style:normal;font-size:1rem;color:var(--muted);font-weight:500}
+/* two screens under the top bar: 1 the calendar (4 days, then 3 and the photo frame), 2 party, messages, lists */
+#pages{min-height:0;display:grid}
+.page{min-height:0}
+.page[hidden],#page1[hidden],#page2[hidden]{display:none}
+#page1{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:.8rem;position:relative}
+#week{display:contents}
+#week .day{grid-column:span 3}
+#page1.nophoto #week .day:nth-child(n+5){grid-column:span 4}
+#week .err{grid-column:1/-1}
+#page1 #photo{grid-column:span 3;aspect-ratio:auto;height:auto;width:100%}
+#page1 .shifted{position:absolute;right:.4rem;top:-1.7rem;font-size:1.05rem;color:var(--accent);background:rgba(0,0,0,.4);padding:.15rem .7rem;border-radius:1rem}
+#page2{display:flex}
+#page2 #lists{height:100%}
+#page2 .list{padding:1.2rem 1.5rem}
+#page2 .list h3{font-size:calc(1.8rem*var(--ts))}
+#page2 .items li{font-size:calc(1.5rem*var(--ts))}
+#page2 .notes .who{font-size:calc(1.1rem*var(--ts))}
+#page2 .party .mem{padding:.8rem 0;gap:.5rem 1.2rem}
+#page2 .party .av{width:4rem;height:4rem;font-size:1.9rem}
+#page2 .party .nm{font-size:1.75rem} #page2 .party .nm span{font-size:1.25rem}
+#page2 .party .lv{font-size:1.35rem}
+#page2 .party .xb{height:.8rem}
+.dots2{position:fixed;left:50%;bottom:.35rem;transform:translateX(-50%);display:flex;gap:.5rem;z-index:5}
+.dots2 i{width:.55rem;height:.55rem;border-radius:50%;background:rgba(255,255,255,.25)}
+.dots2 i.on{background:rgba(255,255,255,.8)}
 .day{border-radius:1rem;padding:.7rem .7rem .5rem;
   display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .day.past>*{opacity:.5}
@@ -78,7 +100,7 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 .evs{display:flex;flex-direction:column;gap:.35rem;min-height:0;overflow:hidden;flex:1}
 .ev{border-left:.3rem solid;padding:.2rem 0 .2rem .5rem;font-size:1.12rem;line-height:1.25;flex:none}
 .ev .tm{color:var(--muted);font-size:.95rem;font-variant-numeric:tabular-nums}
-.ev .ti{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.ev .ti{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .ev.all{border-left:0;border-radius:.4rem;padding:.25rem .5rem;color:#0f1115;font-weight:600}
 .ev.all .ti{-webkit-line-clamp:1}
 .ev.pen{border-left-style:dashed}
@@ -124,8 +146,9 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 #levelup small{display:block;font-size:1.4rem;color:var(--muted);margin-top:.3rem}
 /* "Calendar and list text size" setting: --ts scales these (1 = normal) */
 :root{--ts:1}
-.day h2{font-size:calc(1.25rem*var(--ts))} .day h2 b{font-size:calc(2rem*var(--ts))}
-.ev{font-size:calc(1.12rem*var(--ts))} .ev .tm,.more{font-size:calc(.95rem*var(--ts))} .none{font-size:calc(1rem*var(--ts))}
+.day h2{font-size:calc(1.5rem*var(--ts))} .day h2 b{font-size:calc(2.4rem*var(--ts))}
+.ev{font-size:calc(1.5rem*var(--ts))} .ev .tm,.more{font-size:calc(1.2rem*var(--ts))} .none{font-size:calc(1.25rem*var(--ts))}
+.ev{padding:.3rem 0 .3rem .7rem;margin-bottom:.15rem} .ev.all{padding:.3rem .65rem}
 .list h3{font-size:calc(1.45rem*var(--ts))} .list h3 .u{font-size:calc(.9rem*var(--ts))}
 .items{column-width:calc(14rem*var(--ts))}
 .items li{font-size:calc(1.2rem*var(--ts));padding-left:calc(1.8rem*var(--ts))}
@@ -230,11 +253,14 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
   <div id="wx"></div>
   <div id="hello"><div id="greet"></div><div id="quote"></div></div>
 </section>
-<section id="week"></section>
-<section id="bottom">
-  <div id="lists"></div>
-  <div id="photo" class="panel" hidden><img alt=""><img alt=""><video muted loop playsinline preload="none"></video></div>
+<section id="pages">
+  <div id="page1" class="page nophoto">
+    <section id="week"></section>
+    <div id="photo" class="panel" hidden><img alt=""><img alt=""><video muted loop playsinline preload="none"></video></div>
+  </div>
+  <div id="page2" class="page" hidden><div id="lists"></div></div>
 </section>
+<div class="dots2"><i class="on"></i><i></i></div>
 
 <div id="remote" hidden><div class="rh"><h1 id="rTitle"></h1><span id="rLeft"></span></div><div id="rBody"></div></div>
 <div id="levelup"><b>LEVEL UP</b><div></div><small></small></div>
@@ -479,22 +505,22 @@ function buildRules() {
   }).filter(Boolean);
 }
 function ruleColor(title) { for (const r of ruleRx) if (r.rx.test(title || "")) return r.color; return ""; }
-let weekShift = 0;    // 0: this week and next; the TV remote's arrows and the phone's Remote tab slide it
+let weekShift = 0, view = 1;   // which week the calendar shows (the phone's Remote tab can show next week), which screen
 function renderWeek() {
   const box = $("week"); box.innerHTML = "";
+  document.querySelectorAll("#page1 .shifted").forEach(x => x.remove());
   if (!weekData) return;
   if (weekData.error && !weekData.events) { box.append(el("div", "err", "Calendar: " + weekData.error)); return; }
   const now = new Date(), todayKey = ymd(now), shift = weekData.shift || 0;
   const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + 7 * shift);
+  if (shift) $("page1").append(el("div", "shifted", shift === 1 ? "Showing next week" : "Showing " + shift + " weeks ahead"));
   const evs = weekData.events.map(e => Object.assign({}, e, {s: new Date(e.start), e: new Date(e.end)}));
-  if (shift) box.append(el("div", "shifted", shift === 1 ? "Showing next week" : shift > 0 ? "Showing " + shift + " weeks ahead" : "Showing " + (-shift) + " week" + (shift < -1 ? "s" : "") + " back"));
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 7; i++) {
     const d0 = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
     const d1 = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i + 1);
     const key = ymd(d0);
     const col = el("div", "day" + (key === todayKey ? " today" : key < todayKey ? " past" : "")); col.dataset.date = key;
     const h = el("h2"); h.append(el("span", null, DAYS[d0.getDay()]), el("b", null, d0.getDate()));
-    if (i === 0 || i === 7 || d0.getDate() === 1) h.append(el("i", null, d0.toLocaleDateString(undefined, {month: "short"})));
     const list = el("div", "evs");
     const todays = evs.filter(e => e.s < d1 && (e.e > d0 || (+e.e === +e.s && e.s >= d0)));
     todays.forEach(e => {
@@ -516,11 +542,14 @@ function renderWeek() {
 }
 function loadWeek() {
   const want = weekShift;
-  getJSON("/api/week?weeks=2&offset=" + want).then(d => {
-    if (want !== weekShift) return;          // the remote moved on while this was loading
-    d.shift = want; weekData = d; renderWeek();
-    if (document.querySelector(".tvf") || tvKeep) tvPaint(true);
-  }).catch(() => {});
+  getJSON("/api/week?offset=" + want).then(d => { if (want !== weekShift) return; d.shift = want; weekData = d; renderWeek(); if (document.querySelector(".tvf")) tvPaint(true); }).catch(() => {});
+}
+function setView(v) {
+  if (v === view) return;
+  view = v;
+  $("page1").hidden = v !== 1; $("page2").hidden = v !== 2;
+  document.querySelectorAll(".dots2 i").forEach((d, i) => d.classList.toggle("on", i === v - 1));
+  if (v === 1) renderWeek(); else { listSig = ""; loadLists(); }     // fit text to the screen now that it has a size
 }
 loadWeek(); setInterval(loadWeek, 60 * 1000);   // Google is cached on the server; penciled-in events show within a minute
 
@@ -618,6 +647,7 @@ function loadLists() {
     }
     if (party.on && !look.kiosk_lists) {
       box.querySelectorAll(".items").forEach(ul => fit(ul, () => el("li", "more")));
+      if (tvAfter) { tvAfter = false; tvPaint(true); }
       return;
     }
     if (!d.lists.length) {
@@ -637,6 +667,7 @@ function loadLists() {
     });
     // fit only after every card is placed, so widths are final
     box.querySelectorAll(".items").forEach(ul => fit(ul, () => el("li", "more")));
+    if (tvAfter) { tvAfter = false; tvPaint(true); }
   }).catch(() => {});
 }
 loadLists(); setInterval(loadLists, 15 * 1000);   // a small JSON; nothing redraws unless it changed
@@ -696,7 +727,7 @@ function loadLook() {
 /* ---------- photo panel from an Immich album (hidden if not set up or turned off) */
 function showPanel() {
   const show = ids.length > 0 && look.photo_panel !== false;
-  if ($("photo").hidden === show) { $("photo").hidden = !show; listSig = ""; loadLists(); if (show) nextPhoto(); }
+  if ($("photo").hidden === show) { $("photo").hidden = !show; $("page1").classList.toggle("nophoto", !show); renderWeek(); if (show) nextPhoto(); }
 }
 function nextPhoto() {
   if (!ids.length || $("photo").hidden) return;
@@ -780,6 +811,7 @@ function pollScreen() {
     scrSkew = Date.now() / 1000 - d.now;
     const changed = d.seq !== scr.seq; scr = d;
     if ((d.week || 0) !== weekShift) { weekShift = d.week || 0; loadWeek(); }
+    if ((d.view || 1) !== view) setView(d.view || 1);
     if (changed) showRemote();
   }).catch(() => {});
 }
@@ -913,16 +945,21 @@ async function remoteDay(box, day) {
 }
 pollScreen(); setInterval(pollScreen, 3000);
 /* ---------- TV remote (Fully Kiosk on the Google TV passes the arrow and OK buttons to the page).
-   Arrows move a highlight: weather, the two weeks of days, then each party member. Right past the last
-   Sunday slides the calendar a week ahead, left before the first Monday a week back. OK opens that page on this
+   Left/right with no highlight switch between screen 1 (calendar) and screen 2 (party, messages, lists).
+   Otherwise the arrows move a highlight: weather, then the days (screen 1) or each party member (screen 2);
+   down past the last row of days goes to screen 2, and Back from screen 2 returns to the calendar. OK opens that page on this
    screen (through /api/screen, so phones see it too); in the month or day page left/right step through
    time; Back or OK again closes it. The highlight hides after 20 seconds without a key press. */
-let tvRow = 0, tvCol = 0, tvT = null, tvKeep = false;
+let tvRow = 0, tvCol = 0, tvT = null, tvAfter = false;
 function tvRows() {
-  const days = [...document.querySelectorAll("#week .day")];
-  const rows = [[$("wx")], days.slice(0, 7), days.slice(7)];
-  document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));
+  const rows = [[$("wx")]];
+  if (view === 1) { const days = [...document.querySelectorAll("#week .day")]; rows.push(days.slice(0, 4), days.slice(4)); }
+  else document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));
   return rows.filter(r => r.length && r[0]);
+}
+function tvView(v) {      // switch screens; screen 2 goes back to the calendar after 5 minutes
+  setView(v);
+  fetch("/api/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({view: v, secs: 300})}).catch(() => {});
 }
 function tvPaint(show) {
   document.querySelectorAll(".tvf").forEach(e => e.classList.remove("tvf"));
@@ -936,13 +973,6 @@ function tvPaint(show) {
 function tvSend(page, arg) {
   fetch("/api/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({page, arg: arg || "", by: "TV remote", secs: 300})})
     .then(r => r.json()).then(d => { if (!d.error) { scrSkew = Date.now() / 1000 - d.now; const ch = d.seq !== scr.seq; scr = d; if (ch) showRemote(); } }).catch(() => {});
-}
-function tvWeek(to) {      // slide the two calendar weeks; it slides back to this week after 5 minutes
-  to = Math.max(-4, Math.min(12, to));
-  if (to === weekShift) return false;
-  weekShift = to; tvKeep = true; loadWeek(); setTimeout(() => { tvKeep = false; }, 3000);
-  fetch("/api/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({week: to, secs: 300})}).catch(() => {});
-  return true;
 }
 function tvShift(step) {     // month and day pages: left/right go back and forward in time
   if (scr.page === "month") {
@@ -966,18 +996,14 @@ document.addEventListener("keydown", e => {
     else if (dir && dir[0] < 0 && scr.page === "day") tvSend("month", (scr.arg || ymd(new Date())).slice(0, 7));   // up: the whole month
     return;
   }
-  if (back) { if (weekShift) tvWeek(0); tvPaint(false); return; }
   const shown = document.querySelector(".tvf");
+  if (back) { if (view === 2) tvView(1); tvPaint(false); return; }
+  if (dir && dir[1] && !shown) { tvView(view === 1 ? 2 : 1); return; }      // left/right with no highlight: the other screen
+  if (dir && shown && dir[0] > 0 && tvRow === tvRows().length - 1 && view === 1) { tvAfter = true; tvView(2); tvRow = 1; tvCol = 0; tvPaint(true); return; }   // down past the calendar: screen 2
   if (dir) {
     if (shown) {
       if (dir[0]) { const was = tvRows()[tvRow].length; tvRow += dir[0]; if (tvRows()[tvRow] && tvRows()[tvRow].length !== was) tvCol = tvRows()[tvRow].length > 1 ? Math.round(tvCol * (tvRows()[tvRow].length - 1) / Math.max(1, was - 1)) : 0; }
-      const rows = tvRows(), r = rows[tvRow], days = [...document.querySelectorAll("#week .day")];
-      const wk = r && days.length && r[0].classList.contains("day") ? (r[0] === days[0] ? 1 : 2) : 0;
-      if (wk === 2 && dir[1] > 0 && tvCol === r.length - 1) { if (tvWeek(weekShift + 1)) tvCol = 0; }          // past Sunday of week 2: slide ahead
-      else if (wk === 1 && dir[1] < 0 && tvCol === 0) { if (tvWeek(weekShift - 1)) tvCol = 6; }               // before Monday of week 1: slide back
-      else if (wk === 1 && dir[1] > 0 && tvCol === r.length - 1) { tvRow++; tvCol = 0; }                    // wrap onto the next week
-      else if (wk === 2 && dir[1] < 0 && tvCol === 0) { tvRow--; tvCol = 6; }
-      else tvCol += dir[1];
+      tvCol += dir[1];
     }
     tvPaint(true); return;
   }

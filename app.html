@@ -370,8 +370,10 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
       <select id="scrSecs"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></div>
   </section>
   <section class="hero" id="rcWeather"><div class="who"><div class="nm">Weather</div><div class="cl" id="rcWx">Hourly and 7-day forecast</div></div><span class="chev">›</span></section>
-  <section><h2>Calendar on the dashboard</h2><div class="chips" id="rcWeek"></div>
-    <p class="note" id="rcWeekNote">Slides the dashboard's two weeks. It slides back to this week after the time above.</p></section>
+  <section><h2>Dashboard</h2>
+    <label class="f" style="margin-top:0">Screen</label><div class="chips" id="rcView"></div>
+    <label class="f">Calendar week</label><div class="chips" id="rcWeek"></div>
+    <p class="note" id="rcViewNote">Switches go back to the calendar and this week after the time above.</p></section>
   <section><h2>Calendar pages</h2><div class="chips" id="rcCal"></div></section>
   <section><h2>Character sheets</h2><div id="rcParty"></div></section>
   <p class="note" style="text-align:center">Tap something to put it on the kitchen screen.</p>
@@ -1257,21 +1259,29 @@ function paintScr() {
   const on = scr.page && left > 0;
   $("scrNow").textContent = on ? "Showing " + PAGE_NAMES[scr.page](scr.arg) + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " left" : "Showing the dashboard";
   $("scrBack").hidden = !on;
-  const wl = scr.week ? Math.max(0, Math.round(scr.week_until - (Date.now() / 1000 - scrSkew))) : 0;
-  if ($("rcWeek")) $("rcWeek").querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", (wl ? scr.week : 0) === i));
-  if ($("rcWeekNote")) $("rcWeekNote").textContent = wl ? "Showing " + (scr.week === 1 ? "next week" : scr.week + " weeks ahead") + " first · back to this week in " + Math.floor(wl / 60) + ":" + String(wl % 60).padStart(2, "0") : "Slides the dashboard's two weeks. It slides back to this week after the time above.";
+  const now = Date.now() / 1000 - scrSkew;
+  const v = scr.view === 2 && scr.view_until > now ? 2 : 1, w = scr.week && scr.week_until > now ? scr.week : 0;
+  document.querySelectorAll("#rcView button").forEach(b => b.classList.toggle("on", +b.dataset.v === v));
+  document.querySelectorAll("#rcWeek button").forEach(b => b.classList.toggle("on", +b.dataset.v === w));
+  const l = Math.round(Math.max(v === 2 ? scr.view_until - now : 0, w ? scr.week_until - now : 0));
+  if ($("rcViewNote")) $("rcViewNote").textContent = l > 0 ? (v === 2 ? "Party and messages" : "Next week") + " showing · back to the calendar" + (w ? " and this week" : "") + " in " + Math.floor(l / 60) + ":" + String(l % 60).padStart(2, "0")
+    : "Switches go back to the calendar and this week after the time above.";
 }
 setInterval(() => { if (route.view === "remote" && !document.hidden) paintScr(); }, 1000);
 $("scrBack").onclick = () => cast("");
 $("rcWeather").onclick = () => cast("weather");
 $("shCast").onclick = () => cast("sheet", route.id);
-async function castWeek(n) {
-  try { scr = await api("/api/screen", {week: n, secs: +$("scrSecs").value || 120}); scrSkew = Date.now() / 1000 - scr.now; paintScr(); say(n ? "The dashboard shows next week" : "Back to this week", "ok"); }
+async function castDash(body, done) {
+  try { scr = await api("/api/screen", Object.assign({secs: +$("scrSecs").value || 120}, body)); scrSkew = Date.now() / 1000 - scr.now; paintScr(); say(done, "ok"); }
   catch (e) { say(e.message, "err"); }
 }
 function renderRemote() {
+  const vw = $("rcView"); vw.replaceChildren();
+  [["Calendar", 1], ["Party and messages", 2]].forEach(([label, n]) => { const b = el("button", null, label); b.type = "button"; b.dataset.v = n;
+    b.onclick = () => castDash({view: n}, n === 2 ? "Showing the party and messages" : "Showing the calendar"); vw.append(b); });
   const wk = $("rcWeek"); wk.replaceChildren();
-  [["This week", 0], ["Next week", 1], ["In 2 weeks", 2]].forEach(([label, n]) => { const b = el("button", (scr.week || 0) === n ? "on" : "", label); b.type = "button"; b.onclick = () => castWeek(n); wk.append(b); });
+  [["This week", 0], ["Next week", 1]].forEach(([label, n]) => { const b = el("button", null, label); b.type = "button"; b.dataset.v = n;
+    b.onclick = () => castDash({week: n}, n ? "The calendar shows next week" : "Back to this week"); wk.append(b); });
   const cal = $("rcCal"); cal.replaceChildren();
   const t = new Date(), tm = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1), nm = new Date(t.getFullYear(), t.getMonth() + 1, 1);
   [["Today", "day", ymdL(t)], ["Tomorrow", "day", ymdL(tm)], ["This month", "month", ymdL(t).slice(0, 7)], [nm.toLocaleDateString(undefined, {month: "long"}), "month", ymdL(nm).slice(0, 7)]]
