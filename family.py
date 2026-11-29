@@ -278,10 +278,10 @@ def to_local(v, all_day):
     return v.astimezone(LOCAL_TZ)
 
 
-def week_payload():
+def week_payload(offset=0, weeks=1):
     today = dt.datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    monday = today - dt.timedelta(days=today.weekday())
-    out = events_between(monday, monday + dt.timedelta(days=7))
+    monday = today - dt.timedelta(days=today.weekday()) + dt.timedelta(weeks=offset)
+    out = events_between(monday, monday + dt.timedelta(days=7 * weeks))
     if "events" in out:
         out["monday"] = monday.date().isoformat()
     return out
@@ -1568,16 +1568,24 @@ def avatar_save(person, data):
 # a month of the calendar or one day. The kiosk asks every 3 seconds (a few bytes) and goes back to the
 # dashboard on its own when the time runs out or someone taps Back.
 SCREEN_PAGES = ("sheet", "weather", "month", "day")
-_screen = {"page": "", "arg": "", "until": 0, "seq": 0, "by": ""}
+_screen = {"page": "", "arg": "", "until": 0, "seq": 0, "by": "", "week": 0, "week_until": 0}
+WEEK_SHIFT = (-4, 12)      # how far the kitchen screen's two weeks can slide, in weeks
 
 
 def screen_state():
     if _screen["page"] and _screen["until"] < time.time():
         _screen.update(page="", arg="", until=0, seq=_screen["seq"] + 1, by="")
+    if _screen["week"] and _screen["week_until"] < time.time():
+        _screen.update(week=0, week_until=0)
     return dict(_screen, now=int(time.time()))
 
 
 def screen_set(body):
+    if "week" in body and "page" not in body:     # slide the calendar: 0 is this week, 1 starts at next week
+        week = max(WEEK_SHIFT[0], min(WEEK_SHIFT[1], int(body.get("week") or 0)))
+        secs = max(15, min(1800, int(body.get("secs") or 120)))
+        _screen.update(week=week, week_until=int(time.time()) + secs if week else 0)
+        return screen_state()
     page = str(body.get("page") or "")
     if page and page not in SCREEN_PAGES:
         raise ValueError("unknown page")
@@ -1787,7 +1795,8 @@ def save_settings(body):
             except Exception as e:
                 raise ValueError(f"couldn't load that calendar: {e}")
         save_private(ics_url=url)
-        _cache.pop("week", None)
+        for k in [k for k in _cache if k == "week" or k.startswith(("week:", "month:", "agenda:"))]:
+            _cache.pop(k, None)
     if "immich_key" in body:
         key = str(body["immich_key"]).strip()[:200]
         if key:  # check it can list albums before saving
@@ -2664,8 +2673,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/weather":
                 self.send_json(cached("weather", 900, weather_payload))
             elif path == "/api/week":
-                start = week_start()
-                self.send_json(with_pencil(cached("week", 300, week_payload), start, start + dt.timedelta(days=7), "kiosk"))
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                off, wk = q.get("offset", ["0"])[0], q.get("weeks", ["1"])[0]
+                off = max(WEEK_SHIFT[0], min(WEEK_SHIFT[1], int(off))) if re.fullmatch(r"-?\d{1,2}", off) else 0
+                wk = 2 if wk == "2" else 1
+                start = week_start() + dt.timedelta(weeks=off)
+                key = "week" if (off, wk) == (0, 1) else f"week:{off}:{wk}"
+                self.send_json(with_pencil(cached(key, 300, lambda: week_payload(off, wk)), start, start + dt.timedelta(days=7 * wk), "kiosk"))
             elif path == "/api/agenda":   # the app's Calendar tab: Google plus penciled, as this phone may see them
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 try:

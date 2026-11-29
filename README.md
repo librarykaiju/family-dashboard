@@ -1,7 +1,7 @@
 # Family dashboard
 
 A wall or kitchen-screen dashboard built for a weak kiosk PC, plus a phone app that runs it. The kiosk
-shows the clock and greeting, weather, this week's calendar (Monday to Sunday), a family message
+shows the clock and greeting, weather, a two-week calendar (this week and next, slidable from a phone or TV remote), a family message
 board, a Party panel for chores-as-an-RPG, an optional photo panel from an Immich album, and a
 rotating wallpaper (your own upload, a folder of your pictures shown one a day with holiday
 subfolders in season, or NASA / Bing / Wikimedia Commons / Unsplash picture of the day).

@@ -65,7 +65,9 @@ html.wxbare #wx svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.5))}
 html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{color:#dfe2e7}
 
 /* week */
-#week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.6rem;min-height:0}
+#week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:.6rem;min-height:0;position:relative}
+#week .shifted{position:absolute;right:.4rem;top:-1.9rem;font-size:1.05rem;color:var(--accent);background:rgba(0,0,0,.35);padding:.15rem .7rem;border-radius:1rem}
+.day h2 i{font-style:normal;font-size:1rem;color:var(--muted);font-weight:500}
 .day{border-radius:1rem;padding:.7rem .7rem .5rem;
   display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .day.past>*{opacity:.5}
@@ -477,19 +479,22 @@ function buildRules() {
   }).filter(Boolean);
 }
 function ruleColor(title) { for (const r of ruleRx) if (r.rx.test(title || "")) return r.color; return ""; }
+let weekShift = 0;    // 0: this week and next; the TV remote's arrows and the phone's Remote tab slide it
 function renderWeek() {
   const box = $("week"); box.innerHTML = "";
   if (!weekData) return;
   if (weekData.error && !weekData.events) { box.append(el("div", "err", "Calendar: " + weekData.error)); return; }
-  const now = new Date(), todayKey = ymd(now);
-  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const now = new Date(), todayKey = ymd(now), shift = weekData.shift || 0;
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + 7 * shift);
   const evs = weekData.events.map(e => Object.assign({}, e, {s: new Date(e.start), e: new Date(e.end)}));
-  for (let i = 0; i < 7; i++) {
+  if (shift) box.append(el("div", "shifted", shift === 1 ? "Showing next week" : shift > 0 ? "Showing " + shift + " weeks ahead" : "Showing " + (-shift) + " week" + (shift < -1 ? "s" : "") + " back"));
+  for (let i = 0; i < 14; i++) {
     const d0 = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
     const d1 = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i + 1);
     const key = ymd(d0);
     const col = el("div", "day" + (key === todayKey ? " today" : key < todayKey ? " past" : "")); col.dataset.date = key;
     const h = el("h2"); h.append(el("span", null, DAYS[d0.getDay()]), el("b", null, d0.getDate()));
+    if (i === 0 || i === 7 || d0.getDate() === 1) h.append(el("i", null, d0.toLocaleDateString(undefined, {month: "short"})));
     const list = el("div", "evs");
     const todays = evs.filter(e => e.s < d1 && (e.e > d0 || (+e.e === +e.s && e.s >= d0)));
     todays.forEach(e => {
@@ -509,7 +514,14 @@ function renderWeek() {
     fit(list, () => el("div", "more"));
   }
 }
-function loadWeek() { getJSON("/api/week").then(d => { weekData = d; renderWeek(); }).catch(() => {}); }
+function loadWeek() {
+  const want = weekShift;
+  getJSON("/api/week?weeks=2&offset=" + want).then(d => {
+    if (want !== weekShift) return;          // the remote moved on while this was loading
+    d.shift = want; weekData = d; renderWeek();
+    if (document.querySelector(".tvf") || tvKeep) tvPaint(true);
+  }).catch(() => {});
+}
 loadWeek(); setInterval(loadWeek, 60 * 1000);   // Google is cached on the server; penciled-in events show within a minute
 
 /* ---------- lists: the iPhone Shortcut's, then the ones made in the family app (marked app: true) */
@@ -767,6 +779,7 @@ function pollScreen() {
   getJSON("/api/screen").then(d => {
     scrSkew = Date.now() / 1000 - d.now;
     const changed = d.seq !== scr.seq; scr = d;
+    if ((d.week || 0) !== weekShift) { weekShift = d.week || 0; loadWeek(); }
     if (changed) showRemote();
   }).catch(() => {});
 }
@@ -900,12 +913,14 @@ async function remoteDay(box, day) {
 }
 pollScreen(); setInterval(pollScreen, 3000);
 /* ---------- TV remote (Fully Kiosk on the Google TV passes the arrow and OK buttons to the page).
-   Arrows move a highlight: weather, the seven days, then each party member. OK opens that page on this
+   Arrows move a highlight: weather, the two weeks of days, then each party member. Right past the last
+   Sunday slides the calendar a week ahead, left before the first Monday a week back. OK opens that page on this
    screen (through /api/screen, so phones see it too); in the month or day page left/right step through
    time; Back or OK again closes it. The highlight hides after 20 seconds without a key press. */
-let tvRow = 0, tvCol = 0, tvT = null;
+let tvRow = 0, tvCol = 0, tvT = null, tvKeep = false;
 function tvRows() {
-  const rows = [[$("wx")], [...document.querySelectorAll("#week .day")]];
+  const days = [...document.querySelectorAll("#week .day")];
+  const rows = [[$("wx")], days.slice(0, 7), days.slice(7)];
   document.querySelectorAll("#lists .party .mem").forEach(m => rows.push([m]));
   return rows.filter(r => r.length && r[0]);
 }
@@ -921,6 +936,13 @@ function tvPaint(show) {
 function tvSend(page, arg) {
   fetch("/api/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({page, arg: arg || "", by: "TV remote", secs: 300})})
     .then(r => r.json()).then(d => { if (!d.error) { scrSkew = Date.now() / 1000 - d.now; const ch = d.seq !== scr.seq; scr = d; if (ch) showRemote(); } }).catch(() => {});
+}
+function tvWeek(to) {      // slide the two calendar weeks; it slides back to this week after 5 minutes
+  to = Math.max(-4, Math.min(12, to));
+  if (to === weekShift) return false;
+  weekShift = to; tvKeep = true; loadWeek(); setTimeout(() => { tvKeep = false; }, 3000);
+  fetch("/api/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({week: to, secs: 300})}).catch(() => {});
+  return true;
 }
 function tvShift(step) {     // month and day pages: left/right go back and forward in time
   if (scr.page === "month") {
@@ -944,12 +966,18 @@ document.addEventListener("keydown", e => {
     else if (dir && dir[0] < 0 && scr.page === "day") tvSend("month", (scr.arg || ymd(new Date())).slice(0, 7));   // up: the whole month
     return;
   }
-  if (back) { tvPaint(false); return; }
+  if (back) { if (weekShift) tvWeek(0); tvPaint(false); return; }
   const shown = document.querySelector(".tvf");
   if (dir) {
     if (shown) {
       if (dir[0]) { const was = tvRows()[tvRow].length; tvRow += dir[0]; if (tvRows()[tvRow] && tvRows()[tvRow].length !== was) tvCol = tvRows()[tvRow].length > 1 ? Math.round(tvCol * (tvRows()[tvRow].length - 1) / Math.max(1, was - 1)) : 0; }
-      tvCol += dir[1];
+      const rows = tvRows(), r = rows[tvRow], days = [...document.querySelectorAll("#week .day")];
+      const wk = r && days.length && r[0].classList.contains("day") ? (r[0] === days[0] ? 1 : 2) : 0;
+      if (wk === 2 && dir[1] > 0 && tvCol === r.length - 1) { if (tvWeek(weekShift + 1)) tvCol = 0; }          // past Sunday of week 2: slide ahead
+      else if (wk === 1 && dir[1] < 0 && tvCol === 0) { if (tvWeek(weekShift - 1)) tvCol = 6; }               // before Monday of week 1: slide back
+      else if (wk === 1 && dir[1] > 0 && tvCol === r.length - 1) { tvRow++; tvCol = 0; }                    // wrap onto the next week
+      else if (wk === 2 && dir[1] < 0 && tvCol === 0) { tvRow--; tvCol = 6; }
+      else tvCol += dir[1];
     }
     tvPaint(true); return;
   }
