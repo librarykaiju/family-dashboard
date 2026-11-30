@@ -14,6 +14,7 @@ weak kiosk PC only renders a page and makes a handful of tiny requests.
   GET  /api/photos      shuffled asset ids from one Immich album (optional)
   GET  /api/focus/<id>  where the faces are in that photo (for face-aware cropping)
   GET  /video/<id>      a short clip from the album, streamed from Immich (byte ranges)
+  GET/POST /api/videolog the kitchen screen's last 10 clip attempts: played, or why not
   GET  /photo/<id>      that photo's preview-size JPEG, proxied with the Immich API key
   GET  /app             the family app for phones: lists, messages, settings (add it to the home screen)
   GET  /settings        old address of the settings page; sends you to /app#settings
@@ -2364,6 +2365,19 @@ def photos_payload():
 
 
 VIDEO_MAX_S = int(os.environ.get("VIDEO_MAX_S", "60"))
+VIDEO_LOG = []   # the kitchen screen's last clip attempts (played, or why not), newest first
+VIDEO_SENT = {}  # asset id -> what Immich answered when we streamed it ("206 video/quicktime")
+
+
+def video_report(body):
+    rec = {"at": int(time.time()), "id": str(body.get("id", ""))[:40], "ok": bool(body.get("ok")),
+           "why": str(body.get("why", ""))[:200], "type": VIDEO_SENT.get(str(body.get("id", "")), "never asked for"),
+           "mp4": str(body.get("mp4", ""))[:20], "ua": str(body.get("ua", ""))[:160]}
+    VIDEO_LOG.insert(0, rec)
+    del VIDEO_LOG[10:]
+    if not rec["ok"]:
+        log(f"video {rec['id']}: {rec['why']} (type {rec['type'] or '?'}, mp4 support {rec['mp4'] or '?'})")
+    return {"ok": True}
 
 
 def clip_seconds(d):
@@ -2487,13 +2501,24 @@ class Handler(BaseHTTPRequestHandler):
         try:
             r = urllib.request.urlopen(req, timeout=30)
         except urllib.error.HTTPError as e:
+            VIDEO_SENT[aid] = f"Immich said {e.code}"
             self.send_error(e.code)
             return
+        except Exception as e:
+            VIDEO_SENT[aid] = f"couldn't reach Immich: {e}"
+            self.send_error(502)
+            return
+        if len(VIDEO_SENT) > 200:
+            VIDEO_SENT.clear()
+        VIDEO_SENT[aid] = f"{r.status} {r.headers.get('Content-Type', '?')}, {r.headers.get('Content-Length', '?')} bytes"
         with r:
             self.send_response(r.status)
             for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
-                if r.headers.get(k):
-                    self.send_header(k, r.headers[k])
+                v = r.headers.get(k)
+                if v and k == "Content-Type" and "quicktime" in v.lower():
+                    v = "video/mp4"   # an iPhone .mov Immich didn't transcode: same H.264 inside, and Android's WebView refuses "quicktime"
+                if v:
+                    self.send_header(k, v)
             self.send_header("Cache-Control", "public, max-age=86400")
             self.end_headers()
             try:
@@ -2591,6 +2616,12 @@ class Handler(BaseHTTPRequestHandler):
                 ok = sms_note(url, params, self.headers.get("X-Twilio-Signature", ""))
                 body = b'<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
                 self.send_body(body, "text/xml", status=403 if ok == "bad" else 200)
+            except Exception as e:
+                self.send_json({"error": str(e)}, 400)
+            return
+        if path == "/api/videolog":   # the kitchen screen reports each clip: played, or why it didn't
+            try:
+                self.send_json(video_report(self.read_json()))
             except Exception as e:
                 self.send_json({"error": str(e)}, 400)
             return
@@ -2718,6 +2749,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(lists_payload(with_app=True))
             elif path == "/api/notes":
                 self.send_json({"now": int(time.time()), "notes": live_notes()})
+            elif path == "/api/videolog":
+                self.send_json({"now": int(time.time()), "clips": VIDEO_LOG})
             elif path == "/api/photos":
                 self.send_json(cached("photos", 3600, photos_payload))
             elif path.startswith("/api/focus/") and immich_ready():

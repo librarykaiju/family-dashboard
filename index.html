@@ -818,19 +818,27 @@ function nextPhoto() {
 }
 /* a short video from the album: muted, looping until the next change. If it won't play
    (a format this Chromium can't decode, or Immich is slow), skip to the next photo. */
+function clipReport(id, ok, why, v) {   // so the family app's Settings can say why clips don't play
+  fetch("/api/videolog", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, ok, why,
+    mp4: v.canPlayType("video/mp4; codecs=\"avc1.42E01E\"") || "no", ua: navigator.userAgent})}).catch(() => {});
+}
 function playClip(id, imgs) {
   const v = $("photo").querySelector("video");
   let done = false;
-  const skip = () => { if (done) return; done = true; stopClip(); nextPhoto(); };
-  const t = setTimeout(skip, 15000);
-  v.onerror = skip;
+  const skip = why => { if (done) return; done = true; clearTimeout(t); clipReport(id, false, why, v); stopClip(); nextPhoto(); };
+  const t = setTimeout(() => skip(v.readyState ? "started loading but never played within 15 seconds" : "nothing loaded within 15 seconds (Immich slow, or the file is too big)"), 15000);
+  const mediaWhy = () => { const c = v.error && v.error.code; return c && ({1: "aborted", 2: "network error while loading", 3: "couldn't decode it (a codec this screen can't play, e.g. HEVC or 4K)", 4: "file or codec not supported by this screen"}[c] || "media error " + c); };
+  v.onerror = () => skip(mediaWhy() || "media error");
   v.onplaying = () => {
-    if (done) return; done = true; clearTimeout(t);
+    if (done) return; done = true; clearTimeout(t); clipReport(id, true, "played", v);
     v._r = v.videoWidth / v.videoHeight || 1.5; v._f = null; placeImg(v);
     v.classList.add("on"); imgs[front].classList.remove("on");
   };
-  v.src = "/video/" + id;
-  v.play().catch(skip);
+  v.muted = true; v.src = "/video/" + id;
+  v.play().catch(e => {
+    if (e && e.name === "NotAllowedError") return skip("autoplay blocked: in Fully Kiosk turn on Web Content Settings > Autoplay Videos");
+    setTimeout(() => skip(mediaWhy() || "play() failed: " + ((e && e.name) || e)), 500);   // the media error, if any, says more
+  });
 }
 function stopClip() {
   const v = $("photo").querySelector("video");
