@@ -533,6 +533,9 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     <div class="chips" id="tintPre" style="margin:2px 0 10px"></div>
     <div class="row">Panel shade <input type="range" id="shade" min="10" max="95" step="5"> <span id="shadev"></span></div>
     <p class="note">The color behind the calendar days, weather and lists on the kitchen screen. Lower shade lets more wallpaper through.</p>
+    <label class="f">Today's highlight</label>
+    <div class="chips" id="todayPre" style="margin:2px 0 6px"></div>
+    <div class="row" id="todayPick" hidden>Today color <input type="color" id="todayColor"></div>
     <div class="row">Calendar and list text <input type="range" id="tscale" min="70" max="160" step="5"> <span id="tscalev"></span></div>
     <p class="note">100% is the original size. Bigger text means busy days and long lists show "+N more" sooner.</p>
     <label class="sw" id="panelRow"><span>Photo panel<small>The rotating photo next to the lists.</small></span><input type="checkbox" id="panel"></label>
@@ -1538,7 +1541,7 @@ function paint() {
   $("imkey").placeholder = s.immich_key_set ? "Key saved. Paste a new one to replace it." : "Immich API key";
   $("dim").value = s.bg_dim; $("dimv").textContent = s.bg_dim + "%";
   $("every").value = String(s.bg_every);
-  $("blur").checked = s.blur !== false; $("tint").value = s.panel_tint || "#101217"; $("shade").value = s.panel_shade || 58; $("shadev").textContent = (s.panel_shade || 58) + "%"; $("tscale").value = s.text_scale || 100; $("tscalev").textContent = (s.text_scale || 100) + "%"; $("panel").checked = s.photo_panel !== false; $("pfill").checked = !!s.photo_fill; $("faceMsg").hidden = !(s.album_ready && s.faces === "no_permission"); $("pvid").checked = !!s.photo_videos;
+  $("blur").checked = s.blur !== false; paintToday(); $("tint").value = s.panel_tint || "#101217"; $("shade").value = s.panel_shade || 58; $("shadev").textContent = (s.panel_shade || 58) + "%"; $("tscale").value = s.text_scale || 100; $("tscalev").textContent = (s.text_scale || 100) + "%"; $("panel").checked = s.photo_panel !== false; $("pfill").checked = !!s.photo_fill; $("faceMsg").hidden = !(s.album_ready && s.faces === "no_permission"); $("pvid").checked = !!s.photo_videos;
   $("url").value = /^https?:/.test(s.bg_url || "") ? s.bg_url : "";
   $("ics").placeholder = s.ics_from_settings ? "Calendar saved. Paste a new address to replace it." : s.ics_set ? "Calendar set on the server. Paste here to replace it." : "Google calendar: Secret address in iCal format";
   if (document.activeElement !== $("place")) $("place").value = s.wx_place || s.wx_place_env || "";
@@ -1608,6 +1611,18 @@ $("units").onchange = () => save({wx_units: $("units").value});
 $("saveUskey").onclick = () => { const k = $("uskey").value.trim(); if (k) { say("Checking the key with Unsplash…"); save({unsplash_key: k}).then(() => { if (s.unsplash_key_set) $("uskey").value = ""; }); } };
 const TINTS = [["Charcoal", "#101217"], ["Navy", "#0e1a30"], ["Plum", "#22142c"], ["Forest", "#0e2219"], ["Cocoa", "#2a1c14"], ["Slate", "#2a3140"]];
 TINTS.forEach(([n, c]) => { const b = el("button", "chip", n); b.type = "button"; b.prepend(Object.assign(el("i"), {style: "display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(255,255,255,.35);background:" + c})); b.onclick = () => { $("tint").value = c; save({panel_tint: c}); }; $("tintPre").append(b); });
+const TODAYS = [["accent", "Gold outline"], ["lighter", "Lighter tint"], ["darker", "Darker tint"], ["classic", "Blue"], ["custom", "Pick a color"]];
+function paintToday() {
+  const mode = s.today_mode || "accent";
+  chips($("todayPre"), TODAYS, [mode]);
+  $("todayPre").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.v === "custom") { $("todayPick").hidden = false; save({today_color: $("todayColor").value}); }
+    else save({today_mode: b.dataset.v});
+  }));
+  $("todayPick").hidden = mode !== "custom";
+  $("todayColor").value = s.today_color || "#385c96";
+}
+$("todayColor").onchange = e => save({today_color: e.target.value});
 $("tint").onchange = e => save({panel_tint: e.target.value});
 $("shade").oninput = e => $("shadev").textContent = e.target.value + "%";
 $("shade").onchange = e => save({panel_shade: +e.target.value});

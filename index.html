@@ -101,7 +101,7 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 .day{border-radius:1rem;padding:.7rem .7rem .5rem;
   display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .day.past>*{opacity:.5}
-.day.today{background:var(--today);border-color:rgba(120,160,230,.45)}
+.day.today{background:var(--today);border-color:var(--today-line,rgba(120,160,230,.45));box-shadow:var(--today-ring,none),var(--shadow)}
 .day h2{font-size:1.25rem;font-weight:600;display:flex;align-items:baseline;gap:.45rem;margin-bottom:.5rem}
 .day h2 b{font-size:2rem;line-height:1}
 .day.today h2{color:var(--accent)}
@@ -237,7 +237,7 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 .mgrid .dh{font-size:1.1rem;color:var(--muted);text-align:center;padding-bottom:.2rem}
 .mc{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:.6rem;padding:.3rem .45rem;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .mc.out{opacity:.35}
-.mc.today{background:var(--today);border-color:rgba(120,160,230,.6)}
+.mc.today{background:var(--today);border-color:var(--today-line,rgba(120,160,230,.6));box-shadow:var(--today-ring,none)}
 .mc b{font-size:1.15rem}
 .mc .es{flex:1;min-height:0;overflow:hidden}
 .mc .e{font-size:.95rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--ec,var(--faint));padding-left:.3rem;margin-top:.15rem}
@@ -281,7 +281,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const getJSON = url => fetch(url + (url.includes("?") ? "&" : "?") + "_=" + Date.now(), {cache: "no-store"})
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const PAGE_BUILD = "__PAGE_BUILD__";
-let look = {bg_mode: "default", bg_url: "", bg_dim: 30, bg_every: 10, blur: true, photo_panel: true, photo_fill: false, photo_videos: false, wx_days: 3, wx_mono: false, wx_bare: false, text_scale: 100, panel_tint: "#101217", panel_shade: 58, color_rules: [], greet_name: "", quotes: "", quotes_only: false, msg_sound: true};
+let look = {bg_mode: "default", bg_url: "", bg_dim: 30, bg_every: 10, blur: true, photo_panel: true, photo_fill: false, photo_videos: false, wx_days: 3, wx_mono: false, wx_bare: false, text_scale: 100, panel_tint: "#101217", panel_shade: 58, today_mode: "accent", today_color: "#385c96", color_rules: [], greet_name: "", quotes: "", quotes_only: false, msg_sound: true};
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -736,7 +736,18 @@ function albumWall() { const p = ids.filter(i => !vids.has(i)); if (p.length) se
 function applyTint() {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(look.panel_tint || "#101217") || [0, "10", "12", "17"];
   const a = Math.min(95, Math.max(10, +look.panel_shade || 58) + (look.blur !== false ? 0 : 16)) / 100;
-  document.documentElement.style.setProperty("--panel", "rgba(" + [1, 2, 3].map(i => parseInt(m[i], 16)).join(",") + "," + a + ")");
+  const t = [1, 2, 3].map(i => parseInt(m[i], 16)), st = document.documentElement.style;
+  st.setProperty("--panel", "rgba(" + t.join(",") + "," + a + ")");
+  /* today's box: accent (a lighter tint with a gold ring, the default), lighter, darker, classic blue, or a color picked */
+  const mix = (c, to, k) => c.map(v => Math.round(v + (to - v) * k)), rgba = (c, al) => "rgba(" + c.join(",") + "," + Math.min(.95, al).toFixed(2) + ")";
+  const mode = look.today_mode || "accent", cm = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(look.today_color || "");
+  let bg, line, ring = "none";
+  if (mode === "lighter") { bg = rgba(mix(t, 255, .22), a + .1); line = rgba(mix(t, 255, .55), .55); }
+  else if (mode === "darker") { bg = rgba(mix(t, 0, .6), a + .25); line = "rgba(255,255,255,.22)"; }
+  else if (mode === "classic") { bg = look.blur !== false ? "rgba(56,92,150,.45)" : "rgba(40,66,110,.78)"; line = "rgba(120,160,230,.45)"; }
+  else if (mode === "custom" && cm) { const c = [1, 2, 3].map(i => parseInt(cm[i], 16)); bg = rgba(c, a + .1); line = rgba(mix(c, 255, .4), .6); }
+  else { bg = rgba(mix(t, 255, .14), a + .08); line = "var(--accent)"; ring = "inset 0 0 0 1px var(--accent)"; }
+  st.setProperty("--today", bg); st.setProperty("--today-line", line); st.setProperty("--today-ring", ring);
 }
 function applyLook() {
   document.documentElement.classList.toggle("blur", look.blur !== false);

@@ -116,7 +116,7 @@ AVATAR_DIR = HERE / "data" / "avatars"           # profile pictures, one small J
 AVATAR_MAX = 600 * 1024
 DB_FILE = HERE / "data" / "family.db"           # lists made in the app, parent sign-ins (SQLite)
 PRIVATE_FILE = HERE / "data" / "private.json"   # calendar address, Immich key: readable only by the server
-LOOK_DEFAULTS = {"wx_place": "", "wx_units": "", "bg_mode": "default", "bg_url": "", "bg_dim": 30, "bg_every": 10, "blur": True, "photo_panel": True, "photo_fill": False, "photo_videos": False, "wx_days": 3, "wx_mono": False, "wx_bare": False, "text_scale": 100, "panel_tint": "#101217", "panel_shade": 58,
+LOOK_DEFAULTS = {"wx_place": "", "wx_units": "", "bg_mode": "default", "bg_url": "", "bg_dim": 30, "bg_every": 10, "blur": True, "photo_panel": True, "photo_fill": False, "photo_videos": False, "wx_days": 3, "wx_mono": False, "wx_bare": False, "text_scale": 100, "panel_tint": "#101217", "panel_shade": 58, "today_mode": "accent", "today_color": "#385c96",
                  "color_rules": [{"words": "Kid 1", "color": "#f06262"}, {"words": "Kid 2", "color": "#a57cf5"},
                                  {"words": "Mom", "color": "#3cc48a"}, {"words": "Dad", "color": "#5b9bff"}],
                  "greet_name": "", "quotes": "", "quotes_only": False, "notes_days": 3, "msg_sound": True, "rpg_on": True, "kiosk_lists": False, "goals_on": True, "habits_on": True, "fitness_on": True, "pencil_kiosk": True,
@@ -1851,6 +1851,16 @@ def save_settings(body):
         if not re.match(r"^#[0-9a-f]{6}$", tint):
             raise ValueError("panel tint should be a color like #101217")
         s["panel_tint"] = tint
+    if "today_mode" in body:
+        if body["today_mode"] not in ("accent", "lighter", "darker", "classic", "custom"):
+            raise ValueError("today highlight should be accent, lighter, darker, classic or custom")
+        s["today_mode"] = body["today_mode"]
+    if "today_color" in body:
+        tc = str(body["today_color"]).strip().lower()
+        if not re.match(r"^#[0-9a-f]{6}$", tc):
+            raise ValueError("today color should be a color like #385c96")
+        s["today_color"] = tc
+        s["today_mode"] = "custom"
     if "panel_shade" in body:
         s["panel_shade"] = max(10, min(95, int(round(float(body["panel_shade"]) / 5) * 5)))
     if "twilio_token" in body:
