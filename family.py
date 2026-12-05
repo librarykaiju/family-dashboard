@@ -2351,20 +2351,21 @@ def photos_payload():
     if not items and im_album() != "favorites":
         items = immich(f"/api/albums/{urllib.parse.quote(im_album())}").get("assets", [])
     ids = [x["id"] for x in items if x.get("type", "IMAGE") == "IMAGE"]
-    # short clips only (the kiosk plays them muted and on a loop until the next change)
+    # any length: the kiosk plays a clip muted until the next photo change (a minute), streaming only
+    # the bytes it plays. VIDEO_MAX_S in .env can still set a cap (0 = none, the default).
     videos = [x["id"] for x in items if want_video and x.get("type") == "VIDEO"
-              and 0 < clip_seconds(x.get("duration")) <= VIDEO_MAX_S]
+              and (not VIDEO_MAX_S or clip_seconds(x.get("duration")) <= VIDEO_MAX_S)]
     ids += videos
     random.shuffle(ids)
     all_v = [x for x in items if x.get("type") == "VIDEO"]
     return {"ids": ids, "videos": videos,
             # why a video might be missing, shown at /api/photos
             "video_info": {"switch_on": bool(want_video), "in_album": len(all_v) if want_video else "switch is off",
-                           "too_long": sum(1 for x in all_v if clip_seconds(x.get("duration")) > VIDEO_MAX_S),
+                           "too_long": sum(1 for x in all_v if VIDEO_MAX_S and clip_seconds(x.get("duration")) > VIDEO_MAX_S),
                            "max_seconds": VIDEO_MAX_S}}
 
 
-VIDEO_MAX_S = int(os.environ.get("VIDEO_MAX_S", "60"))
+VIDEO_MAX_S = int(os.environ.get("VIDEO_MAX_S", "0"))
 VIDEO_LOG = []   # the kitchen screen's last clip attempts (played, or why not), newest first
 VIDEO_SENT = {}  # asset id -> what Immich answered when we streamed it ("206 video/quicktime")
 
@@ -2754,7 +2755,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     ph = cached("photos", 3600, photos_payload)
                     vi = ph.get("video_info") or {}
-                    res.update(in_rotation=len(ph.get("videos") or []), too_long=vi.get("too_long", 0), max_seconds=vi.get("max_seconds", VIDEO_MAX_S))
+                    res.update(in_rotation=len(ph.get("videos") or []), in_album=vi.get("in_album"), too_long=vi.get("too_long", 0), max_seconds=vi.get("max_seconds", VIDEO_MAX_S))
                 except Exception:
                     pass
                 self.send_json(res)

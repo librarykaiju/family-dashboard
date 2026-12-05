@@ -541,7 +541,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
     <label class="sw" id="panelRow"><span>Photo panel<small>The rotating photo next to the lists.</small></span><input type="checkbox" id="panel"></label>
     <label class="sw" id="pfillRow"><span>Fill the photo frame<small>Crops portrait photos to fill the frame, centered on the people in them (the biggest face wins if everyone won't fit).</small></span><input type="checkbox" id="pfill"></label>
     <p class="note" id="faceMsg" hidden>Your Immich key can't read face data yet, so crops are centered instead of following faces. In Immich: avatar &gt; Account Settings &gt; API Keys, edit <b>kitchen</b> and tick <b>face.read</b> (or make a new key with it and paste it above). This updates within an hour.</p>
-    <label class="sw" id="pvidRow"><span>Play short videos<small>Videos up to a minute long from the album play muted and on a loop. Turn off if the kitchen screen feels sluggish.</small></span><input type="checkbox" id="pvid"></label>
+    <label class="sw" id="pvidRow"><span>Play short videos<small>Videos from the album play muted, a minute at most each, then the photos carry on. Turn off if the kitchen screen feels sluggish.</small></span><input type="checkbox" id="pvid"></label>
     <p class="note" id="pvidLog" hidden></p>
   </section>
 
@@ -1612,7 +1612,7 @@ function vidLog() {
   api("/api/videolog").then(d => {
     const c = (d.clips || [])[0];
     p.hidden = false;
-    const n = d.in_rotation, count = n == null ? "" : n ? " " + n + " clip" + (n === 1 ? "" : "s") + " in the rotation" + (d.too_long ? " (" + d.too_long + " more over " + d.max_seconds + " seconds, skipped)" : "") + "; the screen plays one at least once an hour." : " No clips in the rotation yet" + (d.too_long ? ": " + d.too_long + " in the album are over " + d.max_seconds + " seconds" : "") + ".";
+    const n = d.in_rotation, count = n == null ? "" : n ? " " + n + " clip" + (n === 1 ? "" : "s") + " in the rotation" + (d.too_long ? " (" + d.too_long + " more over " + d.max_seconds + " seconds, skipped)" : "") + "; the screen plays one at least once an hour." : " No clips in the rotation: " + (d.too_long ? d.too_long + " in the album are over " + d.max_seconds + " seconds." : "Immich lists " + (d.in_album || 0) + " videos in this album (Live Photos count as photos). Changes in the album show up within an hour.");
     if (!c) { p.textContent = "The kitchen screen hasn't tried a clip since the server started." + count; return; }
     const when = new Date(c.at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
     p.textContent = c.ok ? "Last clip on the kitchen screen (" + when + "): played." :
