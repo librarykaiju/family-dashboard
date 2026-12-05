@@ -2750,7 +2750,14 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/notes":
                 self.send_json({"now": int(time.time()), "notes": live_notes()})
             elif path == "/api/videolog":
-                self.send_json({"now": int(time.time()), "clips": VIDEO_LOG})
+                res = {"now": int(time.time()), "clips": VIDEO_LOG}
+                try:
+                    ph = cached("photos", 3600, photos_payload)
+                    vi = ph.get("video_info") or {}
+                    res.update(in_rotation=len(ph.get("videos") or []), too_long=vi.get("too_long", 0), max_seconds=vi.get("max_seconds", VIDEO_MAX_S))
+                except Exception:
+                    pass
+                self.send_json(res)
             elif path == "/api/photos":
                 self.send_json(cached("photos", 3600, photos_payload))
             elif path.startswith("/api/focus/") and immich_ready():

@@ -800,10 +800,15 @@ function slotLayout() {
   if (!ph.hidden && was) nextPhoto();
   if (document.querySelector(".tvf")) tvPaint(true);
 }
+let clipAt = 0;
+const loadedAt = Date.now();
 function nextPhoto() {
   if (!ids.length || $("photo").hidden) return;
   const imgs = $("photo").querySelectorAll("img");
-  const back = imgs[1 - front], id = ids[pi++ % ids.length];
+  // a big album can go hours between clips: make sure one comes up at least hourly (and soon after a reload)
+  const due = vids.size && Date.now() - clipAt > 3600e3 && Date.now() - loadedAt > 60e3;
+  const back = imgs[1 - front], id = due ? [...vids][Math.floor(Math.random() * vids.size)] : ids[pi++ % ids.length];
+  if (vids.has(id)) clipAt = Date.now();
   if (vids.has(id)) return playClip(id, imgs);
   const pre = new Image();
   const loaded = new Promise((ok, no) => { pre.onload = ok; pre.onerror = no; });

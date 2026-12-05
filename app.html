@@ -1612,10 +1612,12 @@ function vidLog() {
   api("/api/videolog").then(d => {
     const c = (d.clips || [])[0];
     p.hidden = false;
-    if (!c) { p.textContent = "The kitchen screen hasn't tried a clip since the server started. Videos join the rotation within an hour of turning this on."; return; }
+    const n = d.in_rotation, count = n == null ? "" : n ? " " + n + " clip" + (n === 1 ? "" : "s") + " in the rotation" + (d.too_long ? " (" + d.too_long + " more over " + d.max_seconds + " seconds, skipped)" : "") + "; the screen plays one at least once an hour." : " No clips in the rotation yet" + (d.too_long ? ": " + d.too_long + " in the album are over " + d.max_seconds + " seconds" : "") + ".";
+    if (!c) { p.textContent = "The kitchen screen hasn't tried a clip since the server started." + count; return; }
     const when = new Date(c.at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
     p.textContent = c.ok ? "Last clip on the kitchen screen (" + when + "): played." :
       "Last clip on the kitchen screen (" + when + ") didn't play: " + c.why + ". Immich sent: " + c.type + ". H.264 support: " + c.mp4 + ".";
+    p.textContent += count;
   }).catch(() => { p.hidden = true; });
 }
 $("pvid").onchange = e => save({photo_videos: e.target.checked});
