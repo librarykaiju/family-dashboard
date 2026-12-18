@@ -13,9 +13,10 @@ weak kiosk PC only renders a page and makes a handful of tiny requests.
                         with header  Authorization: Bearer <LIST_TOKEN>
   GET  /api/photos      shuffled asset ids from one Immich album (optional)
   GET  /api/focus/<id>  where the faces are in that photo (for face-aware cropping)
-  GET  /video/<id>      a short clip from the album, streamed from Immich (byte ranges)
+  GET  /clipimg/<id>.webp  that clip as a looping animated WebP, for TV boxes that draw video wrong (CLIP_IMAGE_UA)
+  GET  /video/<id>      a short clip from the album: its converted 720p SDR copy, or streamed from Immich (byte ranges)
   GET/POST /api/videolog the kitchen screen's last 10 clip attempts: played, or why not
-  GET  /photo/<id>      that photo's preview-size JPEG, proxied with the Immich API key
+  GET  /photo/<id>      that photo's preview-size JPEG from Immich, converted to plain sRGB (data/photo-cache)
   GET  /app             the family app for phones: lists, messages, settings (add it to the home screen)
   GET  /settings        old address of the settings page; sends you to /app#settings
   GET/POST /api/app/lists  lists made in the app (data/family.db), plus the Shortcut's lists read-only
@@ -2355,6 +2356,7 @@ def photos_payload():
     # the bytes it plays. VIDEO_MAX_S in .env can still set a cap (0 = none, the default).
     videos = [x["id"] for x in items if want_video and x.get("type") == "VIDEO"
               and (not VIDEO_MAX_S or clip_seconds(x.get("duration")) <= VIDEO_MAX_S)]
+    prune_photo_cache(ids)
     ids += videos
     random.shuffle(ids)
     all_v = [x for x in items if x.get("type") == "VIDEO"]
@@ -2388,6 +2390,240 @@ def clip_seconds(d):
         return int(h) * 3600 + int(m) * 60 + float(s)
     except ValueError:
         return 0
+
+
+# ---------------------------------------------------------------- kiosk-safe photos
+# Immich's previews of iPhone photos carry a Display P3 color profile. The onn. box's WebView applies
+# that profile wrong (blue skin, neon-green clothes), so every preview with a profile is converted to
+# plain sRGB with Pillow and sent without one. Converted copies are kept in data/photo-cache.
+PHOTO_CACHE = HERE / "data" / "photo-cache"
+
+
+def srgb_jpeg(aid, body):
+    f = PHOTO_CACHE / f"{aid}.jpg"
+    if f.is_file():
+        return f.read_bytes()
+    try:
+        import io
+        from PIL import Image, ImageCms, ImageOps
+        with Image.open(io.BytesIO(body)) as im:
+            icc = im.info.get("icc_profile")
+            if not icc:
+                return body
+            im = ImageOps.exif_transpose(im)
+            src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            im = ImageCms.profileToProfile(im, src, ImageCms.createProfile("sRGB"), outputMode="RGB",
+                                           renderingIntent=ImageCms.Intent.PERCEPTUAL)
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=90, optimize=True)   # no icc_profile: browsers treat it as sRGB
+        data = out.getvalue()
+        PHOTO_CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".part")
+        tmp.write_bytes(data)
+        tmp.replace(f)
+        return data
+    except Exception as e:
+        log(f"photo {aid}: couldn't convert to sRGB ({e}); sending Immich's preview as is")
+        return body
+
+
+def prune_photo_cache(ids):
+    if not ids or not PHOTO_CACHE.is_dir():
+        return
+    keep = set(ids)
+    for p in PHOTO_CACHE.glob("*.jpg"):
+        if p.stem not in keep:
+            p.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- kiosk-safe clips
+# iPhones record HDR video (10-bit HEVC, HLG/Dolby Vision). Immich serves the original .mov when it
+# hasn't transcoded a clip, and the onn. box's hardware decoder shows those with false colors (blue
+# skin, neon-green clothes). So every album clip is converted once, here, to plain 8-bit SDR H.264
+# at 720p, tone-mapped from HDR when the source is HDR, and the kiosk only gets those copies.
+# Needs ffmpeg in the container (compose.yaml installs it). Without it, clips stream from Immich as before.
+CLIP_DIR = HERE / "data" / "clips"
+CLIP_SECONDS = 75          # the kiosk shows a clip for a minute at most
+CLIP_FAIL = {}             # asset id -> why converting it failed (not retried until restart)
+CLIP_NOW = {"id": ""}      # the clip being converted right now
+_clip_q = []
+_clip_cv = threading.Condition()
+FFMPEG = __import__("shutil").which("ffmpeg")
+FFPROBE = __import__("shutil").which("ffprobe")
+SCALE_720 = "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'"
+HDR_VF = (SCALE_720 + ",zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+          "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+SDR_VF = SCALE_720 + ",format=yuv420p"
+
+
+# The onn. Full HD Streaming Device draws <video> in its browser with broken colors (orange turns purple,
+# skin blue), even for a plain 8-bit SDR H.264 file, and pre-swapping the color channels didn't fix it.
+# Images are fine there (decoded in software), so browsers whose User-Agent matches CLIP_IMAGE_UA get each
+# clip as a looping animated WebP instead of a video: 480p, 10 frames a second, the first 30 seconds,
+# no sound. Set CLIP_IMAGE_UA= (empty) in .env to send that box real video again.
+CLIP_IMAGE_UA = (os.environ.get("CLIP_IMAGE_UA") if os.environ.get("CLIP_IMAGE_UA") is not None
+                 else os.environ.get("CLIP_SWAP_UA", r"onn\.")).strip()
+IMG_CLIP_SECONDS = 30
+
+
+def wants_image(ua):
+    try:
+        return bool(CLIP_IMAGE_UA) and bool(re.search(CLIP_IMAGE_UA, ua or ""))
+    except re.error:
+        return False
+
+
+def clip_path(aid, image=False):
+    return CLIP_DIR / f"{aid}.{'webp' if image else 'mp4'}"
+
+
+def clip_ready(aid, image=False):
+    return clip_path(aid).is_file() and (not image or clip_path(aid, True).is_file())
+
+
+def clips_for_kiosk(ph, image=False):
+    """The photos payload with only converted clips in it; queues the rest for converting."""
+    if not FFMPEG or not ph.get("videos"):
+        return ph
+    vids = ph["videos"]
+    want = [v for v in vids if not clip_ready(v, image) and v not in CLIP_FAIL]
+    if want:
+        with _clip_cv:
+            for v in want:
+                if v not in _clip_q and v != CLIP_NOW["id"]:
+                    _clip_q.append(v)
+            _clip_cv.notify()
+    ok = [v for v in vids if clip_ready(v, image)]
+    drop = set(vids) - set(ok)
+    out = dict(ph, videos=ok, ids=[i for i in ph.get("ids", []) if i not in drop])
+    out["video_info"] = dict(ph.get("video_info") or {}, converting=len(want), convert_failed=len(drop) - len(want))
+    out["clip_img"] = image   # the kiosk shows clips as animated images (see CLIP_IMAGE_UA)
+    return out
+
+
+def _probe_hdr(src):
+    if not FFPROBE:
+        return True   # can't tell: tone-map, which is harmless to the look of most phone clips
+    import subprocess
+    r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=color_transfer,pix_fmt", "-of", "json", str(src)],
+                       capture_output=True, text=True, timeout=60)
+    s = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
+    return s.get("color_transfer") in ("arib-std-b67", "smpte2084") or "10" in s.get("pix_fmt", "")
+
+
+def _convert(aid):
+    import subprocess
+    CLIP_DIR.mkdir(parents=True, exist_ok=True)
+    src, part = CLIP_DIR / f"{aid}.src", CLIP_DIR / f"{aid}.part.mp4"
+    try:
+        # /video/playback needs only asset.view (/original would need asset.download); for a clip Immich
+        # hasn't transcoded it is the original .mov
+        req = urllib.request.Request(f"{IMMICH_URL}/api/assets/{aid}/video/playback",
+                                     headers={"x-api-key": im_key(), "User-Agent": "homelab-family/1"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(src, "wb") as f:
+            while chunk := r.read(1024 * 1024):
+                f.write(chunk)
+        hdr = _probe_hdr(src)
+        for vf in ([HDR_VF, SDR_VF] if hdr else [SDR_VF]):
+            cmd = [FFMPEG, "-nostdin", "-y", "-v", "error", "-i", str(src), "-t", str(CLIP_SECONDS),
+                   "-map", "0:v:0", "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                   "-profile:v", "high", "-level", "4.0", "-pix_fmt", "yuv420p",
+                   "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                   "-movflags", "+faststart", "-threads", "2", str(part)]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+            if r.returncode == 0:
+                part.replace(clip_path(aid))
+                log(f"clip {aid}: converted ({'HDR tone-mapped' if vf == HDR_VF else 'SDR'}), "
+                    f"{clip_path(aid).stat().st_size // 1024} KB")
+                return
+            log(f"clip {aid}: ffmpeg failed{' (HDR pass, trying plain)' if vf == HDR_VF else ''}: {r.stderr.strip()[-300:]}")
+        CLIP_FAIL[aid] = "ffmpeg couldn't convert it (see the container log)"
+    except Exception as e:
+        CLIP_FAIL[aid] = str(e)[:200]
+        log(f"clip {aid}: {e}")
+    finally:
+        for p in (src, part):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+
+def _image_copy(aid):
+    """The onn. box's copy: the converted clip as a looping animated WebP (see CLIP_IMAGE_UA)."""
+    import subprocess
+    part = CLIP_DIR / f"{aid}.part.webp"
+    scale = "scale='if(gt(iw,ih),-2,min(480,iw))':'if(gt(iw,ih),min(480,ih),-2)'"
+    cmd = [FFMPEG, "-nostdin", "-y", "-v", "error", "-i", str(clip_path(aid)), "-t", str(IMG_CLIP_SECONDS), "-an",
+           "-vf", f"fps=10,{scale}", "-c:v", "libwebp", "-lossless", "0", "-q:v", "60",
+           "-compression_level", "4", "-loop", "0", "-threads", "2", "-f", "webp", str(part)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        if r.returncode == 0:
+            part.replace(clip_path(aid, True))
+            log(f"clip {aid}: animated image for the TV box made, {clip_path(aid, True).stat().st_size // 1024} KB")
+        else:
+            CLIP_FAIL[aid] = "couldn't make the TV box's animated copy (see the container log)"
+            log(f"clip {aid}: animated copy failed: {r.stderr.strip()[-300:]}")
+    except Exception as e:
+        CLIP_FAIL[aid] = str(e)[:200]
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def clip_loop():
+    """Converts queued clips one at a time, and clears out copies of clips no longer in the album."""
+    for p in CLIP_DIR.glob("*.src") if CLIP_DIR.is_dir() else []:
+        p.unlink(missing_ok=True)
+    for p in CLIP_DIR.glob("*.part.mp4") if CLIP_DIR.is_dir() else []:
+        p.unlink(missing_ok=True)
+    for p in CLIP_DIR.glob("*.uv.mp4") if CLIP_DIR.is_dir() else []:   # the earlier color-swap copies, no longer used
+        p.unlink(missing_ok=True)
+    for p in CLIP_DIR.glob("*.part.webp") if CLIP_DIR.is_dir() else []:
+        p.unlink(missing_ok=True)
+    if CLIP_IMAGE_UA and CLIP_DIR.is_dir():   # after an update: make the TV box's copies without waiting for it to ask
+        with _clip_cv:
+            _clip_q.extend(p.stem for p in sorted(CLIP_DIR.glob("*.mp4"))
+                           if p.name.count(".") == 1 and not clip_path(p.stem, True).is_file())
+    while True:
+        with _clip_cv:
+            while not _clip_q:
+                _clip_cv.wait()
+            aid = _clip_q.pop(0)
+            CLIP_NOW["id"] = aid
+        if not clip_ready(aid):
+            _convert(aid)
+        if CLIP_IMAGE_UA and clip_ready(aid) and not clip_ready(aid, True):
+            _image_copy(aid)
+        CLIP_NOW["id"] = ""
+        if not _clip_q:
+            try:
+                keep = set((cached("photos", 3600, photos_payload).get("videos") or []))
+                if keep:
+                    for p in list(CLIP_DIR.glob("*.mp4")) + list(CLIP_DIR.glob("*.webp")):
+                        if p.name.split(".")[0] not in keep and ".part." not in p.name:
+                            p.unlink(missing_ok=True)
+            except Exception as e:
+                log(f"clip tidy: {e}")
+
+
+def clip_status():
+    n = len([p for p in CLIP_DIR.glob("*.mp4") if p.name.count(".") == 1]) if CLIP_DIR.is_dir() else 0
+    uv = len([p for p in CLIP_DIR.glob("*.webp") if ".part." not in p.name]) if CLIP_DIR.is_dir() else 0
+    return {"ffmpeg": bool(FFMPEG), "converted": n, "tv_box_copies": uv, "image_ua": CLIP_IMAGE_UA, "queued": len(_clip_q), "converting_now": CLIP_NOW["id"],
+            "failed": dict(list(CLIP_FAIL.items())[:10])}
+
+
+def drop_privileges():
+    """compose.yaml starts the container as root so it can install ffmpeg; run the app as RUN_AS (99:100)."""
+    run_as = os.environ.get("RUN_AS", "").strip()
+    if os.name != "posix" or os.getuid() != 0 or not re.fullmatch(r"\d+:\d+", run_as):
+        return
+    uid, gid = (int(x) for x in run_as.split(":"))
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
 
 
 def with_faces(out):
@@ -2494,7 +2730,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_video(self, aid):
         """Pass Immich's playback file (its smaller transcode when there is one) through, with byte
-        ranges so Chromium can seek and loop, in chunks so memory stays flat."""
+        ranges so Chromium can seek and loop, in chunks so memory stays flat. A converted copy from
+        data/clips (see clips_for_kiosk) wins when there is one."""
+        if clip_ready(aid):
+            return self.send_file_ranged(clip_path(aid), "video/mp4", aid)
         h = {"x-api-key": im_key(), "User-Agent": "homelab-family/1"}
         if self.headers.get("Range"):
             h["Range"] = self.headers["Range"]
@@ -2517,7 +2756,7 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
                 v = r.headers.get(k)
                 if v and k == "Content-Type" and "quicktime" in v.lower():
-                    v = "video/mp4"   # an iPhone .mov Immich didn't transcode: same H.264 inside, and Android's WebView refuses "quicktime"
+                    v = "video/mp4"   # an iPhone .mov Immich didn't transcode (Android's WebView refuses "quicktime"); only used without ffmpeg
                 if v:
                     self.send_header(k, v)
             self.send_header("Cache-Control", "public, max-age=86400")
@@ -2527,6 +2766,43 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
             except (BrokenPipeError, ConnectionResetError):
                 pass   # the browser often stops after the bytes it needs
+
+    def send_file_ranged(self, path, ctype, aid=""):
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if m and (m[1] or m[2]):
+            if m[1]:
+                start = int(m[1])
+                end = min(int(m[2]), size - 1) if m[2] else size - 1
+            else:
+                start = max(0, size - int(m[2]))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            status = 206
+        VIDEO_SENT[aid] = f"{status} converted 720p copy{' (animated image for the TV box)' if path.suffix == '.webp' else ''}, {size} bytes"
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        # an ETag lets Chromium's media cache tell this file from older bytes it holds for the same address
+        self.send_header("ETag", f'"{size:x}-{int(path.stat().st_mtime):x}"')
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (chunk := f.read(min(256 * 1024, left))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -2753,20 +3029,27 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/videolog":
                 res = {"now": int(time.time()), "clips": VIDEO_LOG}
                 try:
-                    ph = cached("photos", 3600, photos_payload)
+                    ph = clips_for_kiosk(cached("photos", 3600, photos_payload), wants_image(self.headers.get("User-Agent")))
                     vi = ph.get("video_info") or {}
                     res.update(in_rotation=len(ph.get("videos") or []), in_album=vi.get("in_album"), too_long=vi.get("too_long", 0), max_seconds=vi.get("max_seconds", VIDEO_MAX_S))
                 except Exception:
                     pass
+                res["conversion"] = clip_status()
                 self.send_json(res)
             elif path == "/api/photos":
-                self.send_json(cached("photos", 3600, photos_payload))
+                self.send_json(clips_for_kiosk(cached("photos", 3600, photos_payload), wants_image(self.headers.get("User-Agent"))))
             elif path.startswith("/api/focus/") and immich_ready():
                 aid = path.split("/")[3]
                 if not re.fullmatch(r"[0-9a-fA-F-]{36}", aid):
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 self.send_json(photo_focus(aid))
+            elif path.startswith("/clipimg/"):
+                aid = path.split("/")[2].removesuffix(".webp")
+                if not re.fullmatch(r"[0-9a-fA-F-]{36}", aid) or not clip_ready(aid, True):
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                self.send_file_ranged(clip_path(aid, True), "image/webp", aid)
             elif path.startswith("/video/") and immich_ready():
                 aid = path.split("/")[2]
                 if not re.fullmatch(r"[0-9a-fA-F-]{36}", aid):
@@ -2778,8 +3061,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[0-9a-fA-F-]{36}", aid):
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
-                body, ctype = fetch(f"{IMMICH_URL}/api/assets/{aid}/thumbnail?size=preview",
-                                    headers={"x-api-key": im_key()}, timeout=30)
+                cf = PHOTO_CACHE / f"{aid}.jpg"
+                if cf.is_file():
+                    body, ctype = cf.read_bytes(), "image/jpeg"
+                else:
+                    body, ctype = fetch(f"{IMMICH_URL}/api/assets/{aid}/thumbnail?size=preview",
+                                        headers={"x-api-key": im_key()}, timeout=30)
+                    if "jpeg" in (ctype or "image/jpeg"):
+                        body = srgb_jpeg(aid, body)
                 self.send_body(body, ctype or "image/jpeg", "public, max-age=86400")
             elif path == "/healthz":
                 self.send_json({"ok": True})
@@ -2791,6 +3080,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    drop_privileges()
     log(f"listening on :{PORT}  calendars={len(ics_sources())}  calendar-libs={'yes' if icalendar else 'no'}  "
         f"weather={'yes' if cur_place() else 'no'}  list-token={'set' if LIST_TOKEN else 'MISSING'}  "
         f"photos={'yes' if immich_ready() else 'no'}  tz={LOCAL_TZ}")
@@ -2801,6 +3091,9 @@ def main():
         pass
     threading.Thread(target=daily_loop, daemon=True).start()
     threading.Thread(target=mail_loop, daemon=True).start()
+    threading.Thread(target=clip_loop, daemon=True).start()
+    if not FFMPEG:
+        log("no ffmpeg: album clips stream from Immich unconverted (iPhone HDR clips may show false colors)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

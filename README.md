@@ -40,6 +40,14 @@ with Pillow, which the compose file installs.
 
 Profile pictures are set on each character sheet; the phone crops and shrinks them before upload.
 
+**Photos and clips from an iPhone:** the server makes kiosk-safe copies so TV boxes and weak kiosk
+browsers show true colors: photos with a Display P3 profile are converted to plain sRGB JPEGs, and HDR
+clips become 720p 8-bit H.264 (ffmpeg, which the compose file installs). Browsers whose User-Agent
+matches `CLIP_IMAGE_UA` (default: onn. Google TV boxes, whose video decoder shows false colors) get
+clips as looping animated WebP instead. Set `CLIP_IMAGE_UA=` to blank to send real video everywhere.
+Copies live in `data/clips/` and `data/photo-cache/`. All-day events such as pay day, trips,
+birthdays and trash day show as small icons on the calendar's date line.
+
 ## Install (Docker Compose)
 
 1. Copy `family.py`, `index.html`, `app.html`, the `app-icons/` folder and `compose.yaml` to the
