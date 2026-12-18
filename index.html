@@ -114,6 +114,11 @@ html.wxbare #wx .wxcard .d,html.wxbare #wx .wxnow .tx,html.wxbare #wx .hl span{c
 .ev.pen{border-left-style:dashed}
 .ev.pen .ti{font-style:italic}
 .ev.all.pen{background:transparent!important;border:2px dashed;color:var(--ink);font-weight:500;padding:.15rem .45rem}
+/* all-day events that match an icon rule show as icons beside the day and date, not as bars */
+.day h2 .ics{margin-left:auto;align-self:center;display:flex;gap:.3rem;align-items:center;min-width:0}
+.day h2 .ics svg{width:calc(2.2rem*var(--ts));height:calc(2.2rem*var(--ts));flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.day h2 .ics .pen{opacity:.6}
+.day h2 .ics small{font-size:calc(1rem*var(--ts));color:var(--muted);font-weight:500}
 .more{font-size:.95rem;color:var(--muted);padding:.15rem 0 0 .5rem;flex:none}
 .none{color:var(--faint);font-size:1rem}
 
@@ -514,6 +519,45 @@ function buildRules() {
   }).filter(Boolean);
 }
 function ruleColor(title) { for (const r of ruleRx) if (r.rx.test(title || "")) return r.color; return ""; }
+/* all-day events: the first rule with a word in the title turns the bar into an icon on the date line.
+   No match keeps the colored bar. Lines on a 24x24 grid, drawn in the event's color. */
+const STATES = "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|West Virginia|Wisconsin|Wyoming|Mexico|Canada|Europe|Disney|Disneyland|Disney World|Vegas";
+const ICON_RULES = [
+  ["money", "pay ?day|paycheck|pay check|payroll|salary|direct deposit|bonus|got paid|get paid"],
+  ["cake", "birthday|bday|b-day|b'day"],
+  ["heart", "anniversary|valentine'?s?"],
+  ["gift", "christmas|xmas|hanukkah|chanukah|kwanzaa"],
+  ["star", "holiday|thanksgiving|easter|halloween|new year'?s?|independence day|4th of july|fourth of july|memorial day|labor day|mlk day|presidents'? day|veterans day|juneteenth|mother'?s day|father'?s day"],
+  ["paw", "ava|finn|merlin|mittens|dogs?|doggy|doggie|pupp(y|ies)|cats?|kitty|kitten|vet|flea|fleas|heartworm|grooming|groomer"],
+  ["school", "no school|school closed|early release|early dismissal|teacher work day|spring break|fall break|winter break|last day of school|first day of school|parent.teacher"],
+  ["bug", "harmony|pest|pests|pest control|exterminator|termite|termites"],
+  ["recycle", "recycle|recycles|recycling|recyclables"],
+  ["trash", "trash|garbage|bulk pickup|bulky pickup"],
+  ["sun", "day off|off work|pto|out of office|ooo|staycation"],
+  ["plane", "trip|flight|flying|fly|flies|vacation|travel|travels|traveling|airport|out of town|cruise|road trip|" + STATES],
+];
+const ICON_SVG = {
+  money: '<path d="M12 3v18M16.5 7.5C16 5.9 14.3 5 12 5c-2.8 0-4.5 1.3-4.5 3.2 0 4.3 9 2.6 9 7 0 1.9-1.8 3.3-4.5 3.3-2.4 0-4.2-1-4.7-2.8"/>',
+  plane: '<path d="M10.2 20.5l1.6-6.6-5.3-.1-1.8 2.4H3l1.2-4.2L3 7.8h1.7l1.8 2.4 5.3-.1-1.6-6.6h2.1l3.9 6.6h3.6c1 0 2.2.8 2.2 2s-1.2 2-2.2 2h-3.6l-3.9 6.6z"/>',
+  cake: '<path d="M4 21h16M5 21v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 16c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0M12 12V8M12 3.5c.9 1 1.2 1.8.9 2.5a1 1 0 0 1-1.8 0c-.3-.7 0-1.5.9-2.5z"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  gift: '<path d="M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C10.5 3.5 7 3.5 7 5.5S10 7 12 7zM12 7c1.5-3.5 5-3.5 5-1.5S14 7 12 7z"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  school: '<path d="M2 9l10-5 10 5-10 5zM6 11v5c3.5 2.7 8.5 2.7 12 0v-5M22 9v6"/>',
+  trash: '<path d="M4 6h16M9 6V4h6v2M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',
+  paw: '<ellipse cx="12" cy="16.2" rx="4.6" ry="3.6"/><ellipse cx="5.2" cy="10.6" rx="1.8" ry="2.3"/><ellipse cx="9.2" cy="6.2" rx="1.8" ry="2.4"/><ellipse cx="14.8" cy="6.2" rx="1.8" ry="2.4"/><ellipse cx="18.8" cy="10.6" rx="1.8" ry="2.3"/>',
+  recycle: '<path d="M8.5 7.5l2-3.4a1.7 1.7 0 0 1 3 0l1.8 3.1M17.6 6.3l-2.3.9-.9-2.3M18.6 11.5l1.9 3.3a1.7 1.7 0 0 1-1.5 2.6h-3.6M17 19.6l-1.6-2.2 1.6-2M8.4 17.4H5a1.7 1.7 0 0 1-1.5-2.6l1.8-3.1M3.7 11.9l1.6 1 1-2.3"/>',
+  bug: '<path d="M9 7.5a3 3 0 0 1 6 0M8 9.5h8v4.5a4 4 0 0 1-8 0zM12 9.5V18M8 12H4.5M16 12h3.5M8.3 15.5l-3 2M15.7 15.5l3 2M8.5 9.8L6 7.5M15.5 9.8L18 7.5M10 5l-1.2-1.8M14 5l1.2-1.8"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+};
+const iconRx = ICON_RULES.map(([icon, words]) => ({icon, rx: new RegExp("(^|[^\\p{L}\\p{N}])(" + words + ")(?=$|[^\\p{L}\\p{N}])", "iu")}));
+function allDayIcon(title) { for (const r of iconRx) if (r.rx.test(title || "")) return r.icon; return ""; }
+function iconEl(name, color, title, pen) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = ICON_SVG[name] + "<title></title>";
+  s.lastChild.textContent = title; s.style.color = color; if (pen) s.classList.add("pen");
+  return s;
+}
 let weekShift = 0, view = 1;   // which week the calendar shows (the phone's Remote tab can show next week), which screen
 function renderWeek() {
   const box = $("week"); box.innerHTML = "";
@@ -532,8 +576,18 @@ function renderWeek() {
     const h = el("h2"); h.append(el("span", null, DAYS[d0.getDay()]), el("b", null, d0.getDate()));
     const list = el("div", "evs");
     const todays = evs.filter(e => e.s < d1 && (e.e > d0 || (+e.e === +e.s && e.s >= d0)));
+    const ics = el("span", "ics"), seen = new Set();
+    let shown = 0;
     todays.forEach(e => {
       e = Object.assign({}, e, {color: ruleColor(e.title) || e.color});
+      const icon = e.allDay ? allDayIcon(e.title) : "";
+      if (icon) {                      // the same icon twice in a day (two paydays) shows once; past 5 icons, "+N"
+        const ic = ruleColor(e.title) || "var(--accent)";   // a person's color from Settings, otherwise the calendar's gold
+        if (seen.has(icon + ic)) return;
+        seen.add(icon + ic);
+        if (++shown <= 5) ics.append(iconEl(icon, ic, e.title, e.pencil));
+        return;
+      }
       const row = el("div", "ev" + (e.allDay ? " all" : "") + (e.pencil ? " pen" : ""));
       if (e.allDay) { row.style.background = e.color; if (e.pencil) row.style.borderColor = e.color; }
       else {
@@ -544,7 +598,9 @@ function renderWeek() {
       row.title = e.calendar;
       list.append(row);
     });
-    if (!todays.length) list.append(el("div", "none", key < todayKey ? "" : "Nothing planned"));
+    if (shown > 5) ics.append(el("small", null, "+" + (shown - 5)));
+    if (shown) h.append(ics);
+    if (!list.children.length) list.append(el("div", "none", key < todayKey || shown ? "" : "Nothing planned"));
     col.append(h, list); box.append(col);
     fit(list, () => el("div", "more"));
   }
@@ -731,7 +787,8 @@ function setWall(url) {
   pre.onerror = () => { if (lastWall === url) lastWall = ""; };
   pre.src = url;
 }
-function albumWall() { const p = ids.filter(i => !vids.has(i)); if (p.length) setWall("/photo/" + p[Math.floor(Math.random() * p.length)]); }
+const PHOTO_V = "?c=srgb";   // bump when /photo/ output changes, so the kiosk drops copies it cached for a day
+function albumWall() { const p = ids.filter(i => !vids.has(i)); if (p.length) setWall("/photo/" + p[Math.floor(Math.random() * p.length)] + PHOTO_V); }
 /* panel tint from Settings: a color and how solid it is (glass off adds a little, as before) */
 function applyTint() {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(look.panel_tint || "#101217") || [0, "10", "12", "17"];
@@ -800,7 +857,7 @@ function slotLayout() {
   if (!ph.hidden && was) nextPhoto();
   if (document.querySelector(".tvf")) tvPaint(true);
 }
-let clipAt = 0;
+let clipAt = 0, clipImg = false;
 const loadedAt = Date.now();
 function nextPhoto() {
   if (!ids.length || $("photo").hidden) return;
@@ -809,10 +866,10 @@ function nextPhoto() {
   const due = vids.size && Date.now() - clipAt > 3600e3 && Date.now() - loadedAt > 60e3;
   const back = imgs[1 - front], id = due ? [...vids][Math.floor(Math.random() * vids.size)] : ids[pi++ % ids.length];
   if (vids.has(id)) clipAt = Date.now();
-  if (vids.has(id)) return playClip(id, imgs);
+  if (vids.has(id)) return clipImg ? playClipImg(id, imgs) : playClip(id, imgs);
   const pre = new Image();
   const loaded = new Promise((ok, no) => { pre.onload = ok; pre.onerror = no; });
-  pre.src = "/photo/" + id;
+  pre.src = "/photo/" + id + PHOTO_V;
   const focus = getJSON("/api/focus/" + id).catch(() => ({}));
   Promise.all([loaded, focus]).then(([, f]) => {
     back._r = pre.naturalWidth / pre.naturalHeight; back._f = f && f.faces ? f : null;
@@ -839,11 +896,25 @@ function playClip(id, imgs) {
     v._r = v.videoWidth / v.videoHeight || 1.5; v._f = null; placeImg(v);
     v.classList.add("on"); imgs[front].classList.remove("on");
   };
-  v.muted = true; v.src = "/video/" + id;
+  v.muted = true; v.src = "/video/" + id + "?c=720sdr";   // new address = the kiosk can't reuse bytes it cached from the old HDR originals
   v.play().catch(e => {
     if (e && e.name === "NotAllowedError") return skip("autoplay blocked: in Fully Kiosk turn on Web Content Settings > Autoplay Videos");
     setTimeout(() => skip(mediaWhy() || "play() failed: " + ((e && e.name) || e)), 500);   // the media error, if any, says more
   });
+}
+/* TV boxes that draw <video> with broken colors get each clip as a looping animated WebP (the server
+   decides, see CLIP_IMAGE_UA in family.py); it fades in like a photo and loops until the next change. */
+function playClipImg(id, imgs) {
+  const back = imgs[1 - front], pre = new Image(), v = $("photo").querySelector("video");
+  let done = false;
+  const t = setTimeout(() => { if (done) return; done = true; clipReport(id, false, "animated image didn't load within 30 seconds", v); nextPhoto(); }, 30000);
+  pre.onerror = () => { if (done) return; done = true; clearTimeout(t); clipReport(id, false, "animated image failed to load", v); nextPhoto(); };
+  pre.onload = () => {
+    if (done) return; done = true; clearTimeout(t); clipReport(id, true, "played (animated image)", v);
+    back._r = pre.naturalWidth / pre.naturalHeight || 1.5; back._f = null; back.src = pre.src; placeImg(back);
+    back.classList.add("on"); imgs[front].classList.remove("on"); stopClip(); front = 1 - front;
+  };
+  pre.src = "/clipimg/" + id + ".webp";
 }
 function stopClip() {
   const v = $("photo").querySelector("video");
@@ -872,7 +943,7 @@ function placeImg(img) {
 function loadPhotos() {
   getJSON("/api/photos").then(d => {
     const had = ids.length;
-    ids = d.ids || []; vids = new Set(d.videos || []);
+    ids = d.ids || []; vids = new Set(d.videos || []); clipImg = !!d.clip_img;
     showPanel();
     if (ids.length && !had && look.bg_mode === "album") albumWall();
   }).catch(() => {});

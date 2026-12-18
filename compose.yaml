@@ -1,8 +1,9 @@
 # Family dashboard for the kitchen kiosk. Project name: family.
 #   /mnt/user/appdata/family   family.py, index.html, .env
-#                              vendor/ is created on first start (calendar libraries, ~3 MB)
+#                              vendor/ is created on first start (calendar libraries and Pillow, ~15 MB)
 #                              data/lists.json holds the lists the iPhone Shortcut sends
-# Port 8096. Keep it on your LAN/VPN: there is no login. About 30 MB of RAM.
+#                              data/clips/ holds kiosk-safe 720p copies of the album's videos
+# Port 8096. Keep it on your LAN/VPN: there is no login. About 30 MB of RAM idle; ffmpeg needs more while converting a clip.
 
 name: family
 
@@ -11,20 +12,24 @@ services:
     image: docker.io/library/python:3.13-alpine
     container_name: family
     working_dir: /app
+    # Starts as root only to install ffmpeg (iPhone HDR clips get converted for the kiosk);
+    # family.py then switches to RUN_AS (99:100, Unraid's nobody:users) before doing anything else.
     command: >
-      sh -c "[ -d vendor/recurring_ical_events ] || pip install -q --no-cache-dir --target vendor icalendar recurring-ical-events;
+      sh -c "apk add -q --no-cache ffmpeg || echo 'ffmpeg install failed: album clips will stream unconverted';
+             [ -d vendor/recurring_ical_events ] || pip install -q --no-cache-dir --target vendor icalendar recurring-ical-events;
              [ -d vendor/PIL ] || pip install -q --no-cache-dir --target vendor pillow;
+             chown -R 99:100 vendor data 2>/dev/null;
              exec python -u family.py"
     env_file: .env
     environment:
       - HOME=/tmp
       - PORT=8096
+      - RUN_AS=99:100
     volumes:
       - /mnt/user/appdata/family:/app
     ports:
       - 8096:8096
-    user: "99:100"
-    mem_limit: 192m    # room for shrinking a big wallpaper
+    mem_limit: 512m    # room for shrinking a big wallpaper and converting a 4K iPhone clip
     restart: unless-stopped
     logging:
       options:
